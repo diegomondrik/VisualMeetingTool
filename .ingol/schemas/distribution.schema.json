@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ingol.invalid/schemas/distribution.schema.json",
+  "title": "INGOL distribution plan",
+  "description": "S3.2: how a project worked by several people splits into areas. Each area has one owner (a GitHub login listed in the people register, .ingol/policies/people.yaml) and the folders it owns; interfaces are folders one area provides to others; after names the areas whose foundations go first. Rules JSON Schema cannot state are enforced in Go (ValidateDistributionPlan): unique ids, owners in the people register, no two folders overlapping ignoring case, after naming existing areas without a cycle, interface provider and consumers being existing areas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "areas"],
+  "$defs": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "folders": {
+      "description": "Folders relative to the repository root: ASCII letters, digits, dot, underscore and hyphen, separated by single slashes, with no leading or trailing slash.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200,
+        "pattern": "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$"
+      }
+    },
+    "ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/id" }
+    }
+  },
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "areas": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "owner", "folders"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "owner": {
+            "description": "GitHub login of the area's owner, listed in the people register.",
+            "type": "string",
+            "maxLength": 39,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-[A-Za-z0-9])*$"
+          },
+          "folders": { "$ref": "#/$defs/folders" },
+          "after": { "$ref": "#/$defs/ids" }
+        }
+      }
+    },
+    "interfaces": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "provider", "consumers", "folders"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "provider": { "$ref": "#/$defs/id" },
+          "consumers": { "allOf": [{ "$ref": "#/$defs/ids" }, { "minItems": 1 }] },
+          "folders": { "$ref": "#/$defs/folders" }
+        }
+      }
+    }
+  }
+}

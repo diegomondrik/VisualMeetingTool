@@ -1,0 +1,29 @@
+schema_version: "1"
+fast_paths:
+  - README.md
+max_changed_lines: 40
+max_changed_files: 5
+max_added_test_lines: 200
+test_file_suffixes: []
+sensitive_paths:
+  - .github/**
+  - .claude/**
+  - .gitignore
+  - .gitattributes
+  - constraints.txt
+  - pyproject.toml
+  - packaging/requirements-build.in
+  - packaging/requirements-build.txt
+  - meetingtool/repository_guard.py
+  - tests/test_repository_guard.py
+  - meetingtool/reading/credentials.py
+never_fast_paths:
+  - README.md
+  - meetingtool/**
+  - tests/**
+  - packaging/**
+never_fast_file_suffixes:
+  - -proposal.md
+fast_file_suffixes:
+  - .md
+  - .txt

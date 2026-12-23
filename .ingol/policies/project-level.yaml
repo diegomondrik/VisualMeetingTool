@@ -1,0 +1,8 @@
+schema_version: "2"
+level: 3
+security_review: by-level
+zones:
+  - path: meetingtool/**
+    level: 4
+  - path: packaging/**
+    level: 4
