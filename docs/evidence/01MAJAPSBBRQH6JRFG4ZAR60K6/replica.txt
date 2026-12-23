@@ -1,0 +1,26 @@
+Local replica of the protected review, not a GitHub run. Base 295ef28c3e09d5b453bc42cbec85624bc6b9ebc0, candidate 1d6a663e9255990d7c09ea5e15a4bfbc9144e9a5, INGOL 755f127218cbd699b8d62c3c660e073983ce8aa0
+exit 1
+TP-11 passed 
+EXTERNAL-CONTENT passed 
+TP-02 passed 
+TP-03 passed 
+TP-01 passed 
+TP-04 passed 
+TP-18 not_applicable work item 01MAJAPSBBRQH6JRFG4ZAR60K6 carries no decomposition.json and no delegations/ record, so nothing was delegated and no TP-18 clause has a record to evaluate; the mechanism-enforced clauses are never observed by this run
+TP-04 passed 
+TP-06 passed 
+TP-08 failed work item 01MAJAPSBBRQH6JRFG4ZAR60K6 requires an approval record for authority checker_workflow_review in the controlled lane, and none is present
+TP-05 passed 
+TP-15 passed 
+TP-07 passed 
+TP-12 passed 
+TP-03 passed 
+TP-07 unverified this candidate changes no evidence record, so TP-07's field-by-field section 5.4 provenance check had nothing to evaluate; only the run's own provenance binding was checked. TP-07 governs this candidate and reached no material, which is neither a pass nor a case it does not govern
+TP-16 unverified this candidate changes no route record, so TP-16's model-routing conformance verdict had nothing to evaluate this run. TP-16 governs this candidate and reached no material, which is neither a pass nor a case it does not govern
+TP-09 passed 
+TP-10 passed 
+TP-13-BOOTSTRAP passed 
+TP-14 passed 
+CI-TRUST passed 
+TP-17 passed 
+ERROR: bootstrap predicates failed: TP-08

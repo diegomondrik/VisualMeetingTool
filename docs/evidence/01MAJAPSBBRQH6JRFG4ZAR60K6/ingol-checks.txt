@@ -1,0 +1,43 @@
+Tree 1d6a663e9255990d7c09ea5e15a4bfbc9144e9a5. Filtered: only the result lines of each command are kept here.
+0.1.0-dev.0
+built from 755f127218cbd699b8d62c3c660e073983ce8aa0
+
+== ingol doctor . | grep -E '^blocked|^doctor'
+blocked	.ingol/policies/lanes.yaml	the lane policy of a project made before the architecture entry: docs/architecture/** is missing from controlled_by_content, so a change to the architecture document does not take the controlled lane
+doctor: 32 surface(s) checked, 1 blocked
+
+== ingol audit . | grep -E '^blocked|^audit'
+audit: 20 predicate(s) reported, 12 applicable here, 0 blocked
+
+== ingol work lane <surface>, with this tree as the protected base (throwaway clone)
+-- .github/workflows/tests.yml | lane: controlled;why: a changed path or a declared surface is under a path lanes.yaml controls;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- .gitignore | lane: controlled;why: declared surface .gitignore reaches sensitive path .gitignore;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- README.md | lane: standard;approvals: independent_review;fast: no;
+-- constraints.txt | lane: controlled;why: declared surface constraints.txt reaches sensitive path constraints.txt;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- docs/manual/user-manual.html | lane: standard;approvals: independent_review;fast: no;
+-- meetingtool/app/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/channels/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/disk.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/frames/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/projects/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/reading/** | lane: controlled;why: declared surface meetingtool/reading/** reaches sensitive path meetingtool/reading/credentials.py;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- meetingtool/reading/credentials.py | lane: controlled;why: declared surface meetingtool/reading/credentials.py reaches sensitive path meetingtool/reading/credentials.py;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- meetingtool/reading/gemini.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/report/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/repository_guard.py | lane: controlled;why: declared surface meetingtool/repository_guard.py reaches sensitive path meetingtool/repository_guard.py;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- meetingtool/review/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/spending/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/summary/__init__.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/summary/__main__.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/summary/providers.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/summary/qa.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/summary/writer.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/texts/** | lane: standard;approvals: independent_review, security_review;fast: no;
+-- meetingtool/word_package.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- packaging/build.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- packaging/installer.iss | lane: standard;approvals: independent_review, security_review;fast: no;
+-- packaging/launcher.py | lane: standard;approvals: independent_review, security_review;fast: no;
+-- packaging/meetingtool.spec | lane: standard;approvals: independent_review, security_review;fast: no;
+-- packaging/requirements-build.txt | lane: controlled;why: declared surface packaging/requirements-build.txt reaches sensitive path packaging/requirements-build.txt;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- pyproject.toml | lane: controlled;why: declared surface pyproject.toml reaches sensitive path pyproject.toml;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
+-- tests/test_repository_guard.py | lane: controlled;why: declared surface tests/test_repository_guard.py reaches sensitive path tests/test_repository_guard.py;approvals: checker_workflow_review, independent_review, owner_approval, security_review;fast: no;
