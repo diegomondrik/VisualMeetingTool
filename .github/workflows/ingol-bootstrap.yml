@@ -12,6 +12,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: ingol-bootstrap-${{ github.event.pull_request.number }}
@@ -27,7 +28,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           repository: diegomondrik/ingol
-          ref: feb1e5381b90c04626e9b87f79c6a44095f1d2c0
+          ref: 755f127218cbd699b8d62c3c660e073983ce8aa0
           token: ${{ secrets.INGOL_TRUSTED_READ_TOKEN }}
           path: installation
           persist-credentials: false
@@ -54,7 +55,19 @@ jobs:
           go-version-file: installation/go.mod
           cache-dependency-path: installation/go.sum
 
+      - name: Record the pull request's reviews outside the candidate
+        shell: bash
+        working-directory: installation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/reviews?per_page=100" --jq '.[] | select(.user != null and .submitted_at != null) | {login: .user.login, state: .state, commit_id: .commit_id, submitted_at: .submitted_at}' | jq -s . > ../reviews.json.tmp
+          mv ../reviews.json.tmp ../reviews.json
+
       - name: Validate the candidate without executing it
         shell: bash
         working-directory: installation
-        run: go run ./cmd/bootstrap-check --installation-root . --baseline-root ../baseline --candidate-root ../candidate --event-file "$GITHUB_EVENT_PATH"
+        run: go run ./cmd/bootstrap-check --installation-root . --baseline-root ../baseline --candidate-root ../candidate --event-file "$GITHUB_EVENT_PATH" --reviews-file ../reviews.json
