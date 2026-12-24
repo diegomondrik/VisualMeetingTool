@@ -70,7 +70,7 @@ function fields(form) {
   const data = {};
   for (const element of form.elements) {
     if (!element.name || element.type === "file") continue;
-    if (element.type === "radio" && !element.checked) continue;
+    if ((element.type === "radio" || element.type === "checkbox") && !element.checked) continue;
     data[element.name] = element.value;
   }
   return data;
@@ -168,7 +168,7 @@ function cell(row, value) {
   row.appendChild(td);
 }
 
-const STATES = { pending: "js.state.pending", running: "js.state.running", done: "js.state.done",
+const STATES = { pending: "js.state.pending", running: "js.state.running", paused: "js.state.paused", done: "js.state.done",
   skipped: "js.state.skipped", failed: "js.state.failed" };
 
 function drawJob(place, job) {
@@ -191,7 +191,8 @@ function drawJob(place, job) {
     cell(row, stage.label);
     cell(row, Object.prototype.hasOwnProperty.call(STATES, stage.state) ? text(STATES[stage.state]) : stage.state);
     cell(row, stage.state === "pending" || stage.state === "skipped" ? "" : Math.round(stage.seconds) + " s");
-    cell(row, stage.state === "pending" || stage.state === "skipped" ? "" : money(stage.cost_usd));
+    cell(row, stage.state === "pending" || stage.state === "skipped" ? "" :
+      stage.subscription ? text("js.with_chatgpt") : money(stage.cost_usd));
     table.appendChild(row);
   }
   place.appendChild(table);
@@ -207,6 +208,8 @@ function drawJob(place, job) {
     link.textContent = text("js.see_meeting");
     done.appendChild(link);
     place.appendChild(done);
+  } else if (job.state === "paused") {
+    pausedNotice(place, job);
   } else if (job.state === "failed") {
     const failed = document.createElement("p");
     failed.className = "bad";
@@ -224,6 +227,53 @@ function drawJob(place, job) {
     back.textContent = text("js.retry");
     place.appendChild(back);
   }
+}
+
+// The plan's quota ran out: the run waits for the person, and a paid key is used only if they press its button.
+function pausedNotice(place, job) {
+  const notice = document.createElement("div");
+  notice.className = "notice";
+  const title = document.createElement("b");
+  title.textContent = job.pause.quota ? text("js.pause.title") : text("js.pause.failed", { error: job.pause.error });
+  const said = document.createElement("p");
+  said.textContent = (job.pause.until ? text("js.pause.until", { until: job.pause.until }) + " " : "") +
+    text("js.pause.kept");
+  notice.append(title, said);
+  for (const detail of job.pause.detail || []) {
+    const more = document.createElement("p");
+    more.className = "hint detail";
+    more.textContent = text("js.detail", { detail: detail });
+    notice.appendChild(more);
+  }
+  const actions = document.createElement("p");
+  actions.className = "actions";
+  const message = document.createElement("span");
+  message.className = "message";
+  message.setAttribute("role", "status");
+  const choices = [["again", text("js.pause.again")]];
+  if (job.pause.key) choices.push(["key", text("js.pause.key", { cost: money(job.pause.cost_usd) })]);
+  choices.push(["stop", text("js.pause.stop")]);
+  for (const [choice, label] of choices) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    if (choice !== "again") button.className = "secondary";
+    button.addEventListener("click", async () => {
+      try {
+        await send("/api/job/decide", { job: job.id, choice: choice });
+        jobPage();
+      } catch (error) {
+        message.textContent = error.message;
+        message.classList.add("bad");
+      }
+    });
+    actions.appendChild(button);
+  }
+  actions.appendChild(message);
+  const never = document.createElement("p");
+  never.className = "hint";
+  never.textContent = text("js.pause.never");
+  place.append(notice, actions, never);
 }
 
 // A failed run that kept what was paid (WI20): what was kept, and a button to discard it.

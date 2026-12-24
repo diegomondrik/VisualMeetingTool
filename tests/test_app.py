@@ -279,7 +279,7 @@ class ScreensTest(Running):
     def test_the_new_meeting_screen_has_every_field(self):
         text = self.page(f"/p/{self.project}/new")
         for field in ('name="title"', 'name="date"', 'name="transcript"', 'name="recording"', 'name="meeting_type"',
-                      'name="language"', 'value="summary"', 'value="qa"', 'name="max_cost"', 'value="1.00"'):
+                      'name="language"', 'value="summary"', 'value="qa"', 'name="max_cost"', 'value="1.50"'):
             self.assertIn(field, text)
         for meeting_type in writer.MEETING_TYPES:
             self.assertIn(f'value="{meeting_type}"', text)
@@ -1004,10 +1004,10 @@ class FailureTest(Processing):
 
     def test_one_ceiling_covers_every_stage(self):
         # A reading answered with no usage is counted at its most (about
-        # US$0.19 for three frames); the summary could cost about US$0.10 more.
+        # US$0.02 for three frames); the summary could cost about US$0.10 more.
         # Each fits the ceiling alone, not both: the summary is not sent.
         self.fake.script[:] = [no_usage, test_summary.returning(test_summary.summary_text("es"))]
-        ceiling = round(gemini.worst_attempt_cost(3) + 0.05, 2)
+        ceiling = 0.11
         self.assertGreater(ceiling, gemini.token_cost(20000 / writer.CHARS_PER_TOKEN, writer.MAX_OUTPUT_TOKENS))
         job = self.process(meeting_type="", max_cost=ceiling)
         self.assertEqual(job["failed_stage_name"], "summary", job["error"])

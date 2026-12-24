@@ -76,7 +76,7 @@ def openai_answer(text, status="completed", reason=None, refusal=False, usage=(3
 
 
 def anthropic_answer(text, stop="end_turn", usage=(30000, 9000)):
-    return {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+    return {"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
             "content": [{"type": "thinking", "thinking": "", "signature": "x"}, {"type": "text", "text": text}],
             "stop_reason": stop, "usage": {"input_tokens": usage[0], "output_tokens": usage[1]}}
 
@@ -181,7 +181,7 @@ class OpenAITest(ProviderRun):
 
 
 class AnthropicTest(ProviderRun):
-    MODEL = "claude-opus-5-5"
+    MODEL = "claude-opus-5-6"
     PATH = "/v1/messages"
 
     def answer(self, text, **kwargs):
@@ -197,12 +197,12 @@ class AnthropicTest(ProviderRun):
         self.assertNotIn("authorization", sent["headers"])
         body = sent["body"]
         self.assertEqual((body["model"], body["max_tokens"], body["output_config"]),
-                         ("claude-opus-5-5", writer.MAX_OUTPUT_TOKENS, {"effort": "medium"}))
+                         ("claude-opus-5-6", writer.MAX_OUTPUT_TOKENS, {"effort": "medium"}))
         self.assertNotIn("temperature", body)
         self.assertEqual(body["messages"][0]["role"], "user")
         self.assertIn(writer.MATERIAL, body["messages"][0]["content"])
         self.assertEqual(self.output().read_text(encoding="utf-8").strip(), saved(summary_text("en")))
-        self.assertEqual(result.model_versions, ("claude-opus-5-5",))
+        self.assertEqual(result.model_versions, ("claude-opus-5-6",))
 
     def test_only_the_text_is_read_and_the_cost_is_at_opuss_price(self):
         with FakeProvider(self.PATH, self.answer(summary_text("en"), usage=(30000, 9000))) as fake:
@@ -227,8 +227,8 @@ class AnthropicTest(ProviderRun):
 
     def test_sonnet_goes_to_the_same_api_at_its_own_price(self):
         with FakeProvider(self.PATH, self.answer(summary_text("en"), usage=(30000, 9000))) as fake:
-            result = self.write(fake, model="claude-sonnet-5-5")
-        self.assertEqual(fake.requests[0]["body"]["model"], "claude-sonnet-5-5")
+            result = self.write(fake, model="claude-sonnet-5-6")
+        self.assertEqual(fake.requests[0]["body"]["model"], "claude-sonnet-5-6")
         self.assertAlmostEqual(result.estimated_cost_usd, (30000 * 2.00 + 9000 * 10.00) / 1e6)
 
 
@@ -242,11 +242,11 @@ class ModelListTest(Workspace):
         self.assertEqual(fake.requests, [])
 
     def test_the_list_its_default_and_what_was_tested(self):
-        self.assertEqual(list(providers.MODELS), ["gpt-6.1-sol", "claude-opus-5-5", "claude-sonnet-5-5",
+        self.assertEqual(list(providers.MODELS), ["gpt-6.1-sol", "gpt-6.2-sol", "claude-opus-5-6", "claude-sonnet-5-6",
                                                   "gemini-flash-latest"])
         self.assertEqual(providers.DEFAULT_MODEL, "gpt-6.1-sol")
         self.assertEqual([m.id for m in providers.MODELS.values() if not m.tested],
-                         ["claude-opus-5-5", "claude-sonnet-5-5"])
+                         ["gpt-6.2-sol", "claude-opus-5-6", "claude-sonnet-5-6"])
         self.assertEqual({m.provider.key_name for m in providers.MODELS.values()},
                          {"VisualMeetingTool/openai", "VisualMeetingTool/anthropic", "VisualMeetingTool/gemini"})
 
@@ -289,7 +289,7 @@ class DatedPricesTest(unittest.TestCase):
 class CeilingTest(unittest.TestCase):
     DAY = datetime.date(2026, 11, 16)
 
-    def test_the_minimum_ceiling_covers_two_attempts_and_the_frames_and_is_never_under_a_dollar(self):
+    def test_the_minimum_ceiling_covers_two_attempts_and_the_frames_and_is_never_under_the_owners_ceiling(self):
         for model_id in providers.MODELS:
             with self.subTest(model=model_id):
                 minimum = providers.minimum_ceiling(model_id, writer.MAX_OUTPUT_TOKENS, day=self.DAY)
@@ -297,19 +297,19 @@ class CeilingTest(unittest.TestCase):
                                                providers.MODELS[model_id].prices, self.DAY) \
                     + gemini.worst_attempt_cost(providers.REFERENCE_FRAMES, day=self.DAY)
                 self.assertGreaterEqual(minimum, needed)
-                self.assertLess(minimum - needed, 0.10 + 1e-9) if needed > 1 else self.assertEqual(minimum, 1.00)
+                self.assertLess(minimum - needed, 0.10 + 1e-9) if needed > 1.5 else self.assertEqual(minimum, 1.50)
                 self.assertAlmostEqual(minimum * 10, round(minimum * 10))
-        self.assertEqual(providers.minimum_ceiling("claude-opus-5-5", writer.MAX_OUTPUT_TOKENS, day=self.DAY), 1.80)
-        self.assertEqual(providers.minimum_ceiling("gpt-6.1-sol", writer.MAX_OUTPUT_TOKENS, day=self.DAY), 1.00)
+        self.assertEqual(providers.minimum_ceiling("claude-opus-5-6", writer.MAX_OUTPUT_TOKENS, day=self.DAY), 1.80)
+        self.assertEqual(providers.minimum_ceiling("gpt-6.1-sol", writer.MAX_OUTPUT_TOKENS, day=self.DAY), 1.50)
 
     def test_the_summarys_own_ceiling_fits_two_attempts_of_each_model(self):
         self.assertEqual(providers.summary_ceiling("gemini-flash-latest", writer.MAX_OUTPUT_TOKENS, self.DAY), 0.50)
         self.assertEqual(providers.summary_ceiling("gpt-6.1-sol", writer.MAX_OUTPUT_TOKENS, self.DAY), 0.80)
-        self.assertEqual(providers.summary_ceiling("claude-opus-5-5", writer.MAX_OUTPUT_TOKENS, self.DAY), 1.50)
+        self.assertEqual(providers.summary_ceiling("claude-opus-5-6", writer.MAX_OUTPUT_TOKENS, self.DAY), 1.50)
 
     def test_the_shown_cost_of_one_summary(self):
         self.assertAlmostEqual(providers.shown_cost("gpt-6.1-sol", self.DAY), 0.244)
-        self.assertAlmostEqual(providers.shown_cost("claude-opus-5-5", self.DAY), 0.488)
+        self.assertAlmostEqual(providers.shown_cost("claude-opus-5-6", self.DAY), 0.488)
         self.assertAlmostEqual(providers.shown_cost("gemini-flash-latest", self.DAY), 0.09150)
         self.assertAlmostEqual(providers.shown_cost("gemini-flash-latest", datetime.date(2027, 1, 1)), 0.18300)
 

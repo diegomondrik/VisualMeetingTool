@@ -627,7 +627,8 @@ class ScreenTest(Workspace):
             result = self.register(fake, language="es")
         sent = [label for request in self.image_requests(fake) for label in request["labels"]]
         self.assertEqual(sent, ["[FRAME 1] frame_001_t00-00-10.jpg", "[FRAME 2] frame_002_t00-02-20.jpg"])
-        self.assertEqual(self.image_requests(fake)[0]["body"]["generationConfig"]["maxOutputTokens"], 4000)
+        self.assertEqual(self.image_requests(fake)[0]["body"]["generationConfig"]["maxOutputTokens"],
+                         gemini.LEAST_OUTPUT_TOKENS)
         self.assertEqual((result.frames_read, result.on_screen), (2, (("P2", "2:10"),)))
         seen_prompt = fake.requests[2]["body"]["contents"][0]["parts"][0]["text"]
         self.assertIn("ANSWER P2 (2:10 to 2:30)", seen_prompt)
@@ -635,6 +636,24 @@ class ScreenTest(Workspace):
         self.assertNotIn("ANSWER P1", seen_prompt)
         self.assertNotIn("frame_003", seen_prompt)
         self.assertTrue((self.frames / qa.READING_NAME).exists())
+
+    def test_a_frame_that_only_points_to_another_is_read_again_within_what_the_register_needs(self):
+        def pointing(first, count):
+            shaped = answer_for(first, count)
+            part = shaped["candidates"][0]["content"]["parts"][0]
+            part["text"] = part["text"].replace("row 2: 1, 2, 3", "Same data as Frame 1.")
+            return shaped
+
+        with FakeGemini([json_answer(REGISTER), pointing, reading, json_answer(SEEN)]) as fake:
+            self.register(fake, language="es")
+        self.assertEqual([len(r["images"]) for r in fake.requests], [0, 2, 1, 0])
+        prompt = fake.requests[3]["body"]["contents"][0]["parts"][0]["text"]
+        self.assertNotIn("Same data", prompt)
+        self.assertEqual((prompt.count("[FRAME 1]"), prompt.count("[FRAME 2]")), (1, 1))
+        with mock.patch.object(qa, "_seen_worst", side_effect=[0.49, 0.05]), \
+                FakeGemini([json_answer(REGISTER), pointing, json_answer(SEEN)]) as fake:
+            self.register(fake, language="es")
+        self.assertEqual([len(r["images"]) for r in fake.requests], [0, 2, 0], "what is reserved is not used")
 
     def test_frames_read_and_none_worth_naming(self):
         seen = {"answers": [dict(SEEN["answers"][0], seen="La pantalla sólo mostraba el explorador de archivos.",
@@ -770,7 +789,7 @@ class BudgetTest(unittest.TestCase):
         self.assertLess(2 * batch + frames + seen, writer.MAX_COST_USD)
 
     def test_a_few_frames_do_not_reserve_the_output_of_seventy(self):
-        self.assertEqual(gemini.listed_output_tokens(2), 4000)
+        self.assertEqual(gemini.listed_output_tokens(2), gemini.LEAST_OUTPUT_TOKENS)
         self.assertEqual(gemini.listed_output_tokens(70), gemini.MAX_OUTPUT_TOKENS)
         self.assertEqual(gemini.worst_attempt_cost(70), gemini.worst_attempt_cost(70, gemini.MAX_OUTPUT_TOKENS))
 

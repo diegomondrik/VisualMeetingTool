@@ -27,21 +27,21 @@ class ModelSettingsTest(Running):
         text = self.page("/settings")
         self.assertIn('value="gpt-6.1-sol" checked', text)
         self.assertIn("GPT-6.1 Sol — OpenAI · recomendado", text)
-        self.assertIn("Claude Opus 5.5 — Anthropic · sin probar en la aplicación", text)
-        self.assertIn("Claude Sonnet 5.5 — Anthropic · sin probar en la aplicación", text)
+        self.assertIn("Claude Opus 5.6 — Anthropic · sin probar en la aplicación", text)
+        self.assertIn("Claude Sonnet 5.6 — Anthropic · sin probar en la aplicación", text)
         self.assertIn("Gemini Flash — Google", text)
         self.assertIn(f"~{text_money(providers.shown_cost('gpt-6.1-sol'))} el resumen", text)
 
     def test_the_model_is_saved_in_the_settings_and_one_outside_the_list_is_refused(self):
-        self.api("/api/summary-model", {"model": "claude-opus-5-5"})
-        self.assertEqual(company.summary_model(self.data), "claude-opus-5-5")
+        self.api("/api/summary-model", {"model": "claude-opus-5-6"})
+        self.assertEqual(company.summary_model(self.data), "claude-opus-5-6")
         self.assertEqual(json.loads((self.data / company.SETTINGS_NAME).read_text(encoding="utf-8"))["summary_model"],
-                         "claude-opus-5-5")
-        self.assertIn('value="claude-opus-5-5" checked', self.page("/settings"))
+                         "claude-opus-5-6")
+        self.assertIn('value="claude-opus-5-6" checked', self.page("/settings"))
         for wrong in ("gpt-6.1-terra", "", 7, None):
             with self.subTest(model=wrong):
                 self.api("/api/summary-model", {"model": wrong}, expect=400)
-        self.assertEqual(company.summary_model(self.data), "claude-opus-5-5")
+        self.assertEqual(company.summary_model(self.data), "claude-opus-5-6")
 
     def test_a_record_edited_by_hand_falls_back_to_the_default(self):
         (self.data / company.SETTINGS_NAME).write_text('{"summary_model": "gpt-9"}', encoding="utf-8")
@@ -49,9 +49,9 @@ class ModelSettingsTest(Running):
 
     def test_a_new_meeting_starts_with_the_ceiling_the_chosen_model_needs(self):
         project = self.new_project()
-        self.assertIn('name="max_cost" type="number" min="0.01" max="5" step="0.01" value="1.00"',
+        self.assertIn('name="max_cost" type="number" min="0.01" max="5" step="0.01" value="1.50"',
                       self.page(f"/p/{project}/new"))
-        self.api("/api/summary-model", {"model": "claude-opus-5-5"})
+        self.api("/api/summary-model", {"model": "claude-opus-5-6"})
         self.assertIn('value="1.80"', self.page(f"/p/{project}/new"))
 
 

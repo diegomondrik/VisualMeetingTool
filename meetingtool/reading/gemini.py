@@ -51,13 +51,21 @@ import urllib.request
 from pathlib import Path
 
 from meetingtool import disk, texts
+from meetingtool.channels import chatgpt
 from meetingtool.frames.extract import enclosing_git_work_tree
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models"
 MODEL = "gemini-flash-latest"
-CHUNK_SIZE = 70
-# 35 frames took 9328 output and 9881 thinking tokens (D-169), so 70 need
-# about 38,500: the cap leaves room and bounds the cost of one answer.
+# 70 at once made Gemini say "same as frame n" in place of the figures (WI-3.0.0-2: 40 of 70 frames; with 35 and a
+# rule against it, 13; REPAIR_CHUNK reads those again).
+CHUNK_SIZE = 35
+REPAIR_CHUNK = 12
+# What a block read again may add to the text the next stage reads (the longest of the measured ones, rounded up).
+REPAIRED_CHARS = 4000
+# The least output cap of a request: one crowded screen, with its thinking.
+LEAST_OUTPUT_TOKENS = 8000
+# 35 frames took up to 30,000 output and thinking tokens in all (WI-3.0.0-2): the cap leaves room and bounds the
+# cost of one answer.
 MAX_OUTPUT_TOKENS = 49152
 # Spend budget. Prices in US$ per million tokens (thinking is billed as output), each with the day it holds
 # from: Google's list price of D-169, doubled on 2027-01-01 (aistudio.google.com/docs/pricing, read 2026-11-15).
@@ -66,6 +74,8 @@ MAX_OUTPUT_TOKENS = 49152
 # command line needs --max-cost (the application's run ceiling counts the frames at the price of the day).
 MAX_COST_USD = 0.50
 PRICES = ((datetime.date(2000, 1, 1), 0.75, 3.75), (datetime.date(2027, 1, 1), 1.50, 7.50))
+# What a channel without a price costs (the person's ChatGPT subscription).
+FREE = ((datetime.date(2000, 1, 1), 0.0, 0.0),)
 INPUT_TOKENS_PER_FRAME = 1500
 PROMPT_TOKENS = 1000
 RETRY_DELAYS = (30.0, 60.0)
@@ -98,12 +108,16 @@ Rules:
 - Capture visual signals: elements in red, green or orange (alert states),
   the most prominent element on screen, and any emphasis (bold, large font,
   highlighted cell).
-- If an image looks like the previous one, say what changed.
+- Every block stands alone: never write "same as frame n"; repeat its figures
+  and labels in full.
 - Plain text, no markdown headers.
 """
 
 # A label at the start of a line, even if the model wraps it in bold, a list mark or a quote.
 _BLOCK = re.compile(r"^[\s*_#>-]*\[FRAME (\d+)\]", re.MULTILINE | re.IGNORECASE)
+# A block that sends the reader to another one in place of what its frame shows.
+_POINTER = re.compile(r"\b(?:same|identical|unchanged)\b[^\n]{0,60}\bframes?\s*\d+|\bsame\s+as\s+(?:the\s+)?previous"
+                      r"|\b(?:as|see)\s+(?:in\s+)?frame\s*\d+", re.IGNORECASE)
 
 
 class ReadingError(texts.Failure):
@@ -151,15 +165,16 @@ def token_cost(input_tokens, output_tokens, prices=PRICES, day=None):
 
 
 def listed_output_tokens(frame_count):
-    """The output cap for reading frame_count frames chosen one by one: 35
-    frames took about 550 output and thinking tokens each (D-169), so 1000
-    each leaves room, and a few frames do not reserve the cap of 70
-    (WI14's review: the register's run must fit its budget)."""
-    return min(MAX_OUTPUT_TOKENS, 2000 + 1000 * frame_count)
+    """The output cap for reading frame_count frames: 35 took about 550 output
+    and thinking tokens each (D-169), so 1000 each leaves room, and a few
+    frames do not reserve what many need (WI14's review: the run must fit
+    its budget)."""
+    return min(MAX_OUTPUT_TOKENS, max(LEAST_OUTPUT_TOKENS, 2000 + 1000 * frame_count))
 
 
-def worst_attempt_cost(frame_count, max_output_tokens=MAX_OUTPUT_TOKENS, day=None):
+def worst_attempt_cost(frame_count, max_output_tokens=None, day=None):
     """The most one attempt for frame_count frames can cost."""
+    max_output_tokens = max_output_tokens or listed_output_tokens(frame_count)
     return token_cost(PROMPT_TOKENS + frame_count * INPUT_TOKENS_PER_FRAME, max_output_tokens, day=day)
 
 
@@ -264,7 +279,7 @@ def _kept_answer(path, check):
 
 
 def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, counters, max_cost_usd, revise=None,
-                 keep=None, provider=None, prices=PRICES, check_kept=None):
+                 keep=None, provider=None, prices=PRICES, check_kept=None, channel=None):
     """Send one request and return check(answer), within the budget and after
     the allowed retries: an answer check refuses is retried once; a busy,
     rate-limited or unanswered request twice, after the given pauses; any
@@ -286,7 +301,12 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
 
     With `provider` (meetingtool.summary.providers), the request goes with
     that provider's key header and its answer is turned into Gemini's shape
-    before anything reads it; `prices` are that model's."""
+    before anything reads it; `prices` are that model's.
+
+    With `channel` (meetingtool.channels), the request goes through it, with
+    no key and at no cost: `url`, `key`, `worst` and `prices` are not used."""
+    if channel is not None:
+        url, worst, prices = channel.url, 0.0, FREE
     kept = Path(keep) / f"{fingerprint(url, payload)}.json" if keep is not None else None
     if kept is not None:
         found = _kept_answer(kept, check_kept or check)
@@ -304,8 +324,11 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
             raise ReadingError("gemini.over_budget", what=what, worst=float(worst), spent=float(counters["spent"]),
                                budget=float(max_cost_usd), refused=refused)
         counters["attempts"] += 1
-        status, answer, reason = post_generate(url, key, payload,
-                                               provider.headers(key) if provider is not None else None)
+        if channel is not None:
+            status, answer, reason = channel.post(payload)
+        else:
+            status, answer, reason = post_generate(url, key, payload,
+                                                   provider.headers(key) if provider is not None else None)
         if status == 200 and provider is not None:
             answer = provider.normalize(answer)
         if status is None:
@@ -345,6 +368,8 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
                                                   "cost_usd": round(counters["spent"] - spent_before, 6)},
                                                  ensure_ascii=False) + "\n")
             return value
+        if channel is not None and (status is not None or not delays):
+            raise channel.unavailable(reason)  # for the person to decide, as a quota that ran out
         if status is not None and status not in RETRYABLE_STATUS:
             raise ReadingError("gemini.refused", status=status, reason=reason)
         if not delays:
@@ -369,16 +394,59 @@ def model_url(endpoint, model):
 
 
 def _read_chunk(url, key, frames, first, retry_delays, sleep, counters, max_cost_usd,
-                max_output_tokens=MAX_OUTPUT_TOKENS, keep=None):
+                max_output_tokens=None, keep=None, channel=None):
     """The checked text for one chunk, after the allowed retries and within the budget."""
+    max_output_tokens = max_output_tokens or listed_output_tokens(len(frames))
     return call_checked(url, key, _payload(frames, first, max_output_tokens),
                         lambda answer: check_answer(answer, first, len(frames)),
                         worst_attempt_cost(len(frames), max_output_tokens),
                         texts.Message("gemini.what.frames", first=first, last=first + len(frames) - 1),
-                        retry_delays, sleep, counters, max_cost_usd, keep=keep)
+                        retry_delays, sleep, counters, max_cost_usd, keep=keep, channel=channel)
 
 
-def read_listed(url, key, frames, retry_delays, sleep, counters, max_cost_usd, chunk_size=CHUNK_SIZE, keep=None):
+def split_blocks(text):
+    """{n: its block} of a checked reading."""
+    found = list(_BLOCK.finditer(text))
+    ends = [match.start() for match in found[1:]] + [len(text)]
+    return {int(match.group(1)): text[match.start():end].strip() for match, end in zip(found, ends)}
+
+
+def points(block):
+    """True if a frame's block sends the reader to another frame's."""
+    return bool(_POINTER.search(block))
+
+
+def reread_pointing(readings, url, key, paths, retry_delays, sleep, counters, max_cost_usd, reserve=None, keep=None,
+                    channel=None):
+    """`readings` ({name: block}, numbered in the order of `paths`) with the
+    blocks that only point to another frame read again, a few at a time. One that points again, or
+    that the budget or the service does not let be read, stays as it was: the
+    frame it points to is among the readings.
+
+    `reserve` gives, for the readings as long as they may come to be, what the
+    next stage needs of the budget: reading again never uses it."""
+    pointing = [path for path in paths if points(readings[path.name])]
+    if not pointing:
+        return readings
+    readings = dict(readings)
+    if reserve is not None:
+        max_cost_usd -= reserve({name: block + "x" * REPAIRED_CHARS if points(block) else block
+                                 for name, block in readings.items()})
+    numbers = {path.name: number for number, path in enumerate(paths, start=1)}
+    for start in range(0, len(pointing), REPAIR_CHUNK):
+        chunk = pointing[start:start + REPAIR_CHUNK]
+        try:
+            again = read_listed(url, key, chunk, retry_delays, sleep, counters, max_cost_usd, keep=keep,
+                                channel=channel)
+        except (ReadingError, chatgpt.Unavailable):  # a quota that ran out does pause the run
+            break
+        readings.update({name: _BLOCK.sub(f"[FRAME {numbers[name]}]", block, count=1)
+                         for name, block in again.items() if not points(block)})
+    return readings
+
+
+def read_listed(url, key, frames, retry_delays, sleep, counters, max_cost_usd, chunk_size=CHUNK_SIZE, keep=None,
+                channel=None):
     """What each of `frames` shows, as {name: its [FRAME n] block}, reading
     only those frames, each chunk checked and within the budget as
     read_frames does (the question-and-answer register reads only the frames
@@ -387,21 +455,22 @@ def read_listed(url, key, frames, retry_delays, sleep, counters, max_cost_usd, c
     for start in range(0, len(frames), chunk_size):
         chunk = frames[start:start + chunk_size]
         text = _read_chunk(url, key, chunk, start + 1, retry_delays, sleep, counters, max_cost_usd,
-                           listed_output_tokens(len(chunk)), keep=keep)
-        found = list(_BLOCK.finditer(text))
-        ends = [match.start() for match in found[1:]] + [len(text)]
-        blocks = {int(match.group(1)): text[match.start():end].strip() for match, end in zip(found, ends)}
+                           listed_output_tokens(len(chunk)), keep=keep, channel=channel)
+        blocks = split_blocks(text)
         for offset, path in enumerate(chunk):
             readings[path.name] = blocks[start + 1 + offset]
     return readings
 
 
 def read_frames(frames_dir, key, endpoint=ENDPOINT, model=MODEL, chunk_size=CHUNK_SIZE,
-                retry_delays=RETRY_DELAYS, sleep=time.sleep, max_cost_usd=MAX_COST_USD, counters=None):
+                retry_delays=RETRY_DELAYS, sleep=time.sleep, max_cost_usd=MAX_COST_USD, counters=None, channel=None,
+                reserve=None):
     """Read every frame of frames_dir with Gemini and write OUTPUT_NAME next to
     them, only once every request succeeded and without going over the budget.
     `counters` (from new_counters) is shared with the stages of the same run,
-    so the budget covers them together; by default the reading has its own."""
+    so the budget covers them together; by default the reading has its own.
+    With `channel`, the frames are read through it, with no key.
+    `reserve` is reread_pointing's: what the summary needs of the budget."""
     check_key(key)
     frames_dir = Path(frames_dir)
     check_outside_repository(frames_dir)
@@ -413,17 +482,21 @@ def read_frames(frames_dir, key, endpoint=ENDPOINT, model=MODEL, chunk_size=CHUN
     url = model_url(endpoint, model)
     counters = new_counters() if counters is None else counters
     started = time.monotonic()
-    answers = []
+    blocks, requests = {}, 0
     for start in range(0, len(frames), chunk_size):
         chunk = frames[start:start + chunk_size]
-        answers.append(_read_chunk(url, key, chunk, start + 1, retry_delays, sleep, counters, max_cost_usd,
-                                   keep=frames_dir / KEPT_DIR))
+        blocks.update(split_blocks(_read_chunk(url, key, chunk, start + 1, retry_delays, sleep, counters, max_cost_usd,
+                                               keep=frames_dir / KEPT_DIR, channel=channel)))
+        requests += 1
+    readings = reread_pointing({path.name: blocks[number] for number, path in enumerate(frames, start=1)}, url, key,
+                               frames, retry_delays, sleep, counters, max_cost_usd, reserve, frames_dir / KEPT_DIR,
+                               channel)
     check_estimate(counters)
-    header = ["# What each frame shows (read by Gemini)", "",
-              f"{len(frames)} frames, {len(answers)} request(s), model {model}.", ""]
+    header = [f"# What each frame shows (read by {channel.label if channel else 'Gemini'})", "",
+              f"{len(frames)} frames, {requests} request(s), model {channel.model if channel else model}.", ""]
     header += [f"- FRAME {n}: {path.name}" for n, path in enumerate(frames, start=1)] + [""]
     output = frames_dir / OUTPUT_NAME
-    disk.write_text(output, "\n".join(header) + "\n" + "\n\n".join(a.strip() for a in answers) + "\n")
-    return ReadingResult(len(frames), len(answers), counters["attempts"], time.monotonic() - started,
+    disk.write_text(output, "\n".join(header) + "\n" + "\n\n".join(readings[path.name] for path in frames) + "\n")
+    return ReadingResult(len(frames), requests, counters["attempts"], time.monotonic() - started,
                          counters["input"], counters["output"], counters["thinking"], output,
                          counters["spent"], tuple(sorted(counters["models"])))

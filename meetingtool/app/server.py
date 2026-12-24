@@ -38,6 +38,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from meetingtool import texts
 from meetingtool.app import company, jobs, library, pages
+from meetingtool.channels import chatgpt
 from meetingtool.projects import store
 from meetingtool.reading import gemini
 from meetingtool.summary import providers
@@ -308,7 +309,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except app.report_error as error:
                 template, problem = None, error.text(view.language)
             return self._html(pages.settings_page(view, lengths, company.company(data_dir), template, problem,
-                                                  company.summary_model(data_dir)))
+                                                  company.summary_model(data_dir), self._payment()))
         if path == "/" + EXAMPLE_NAME:
             name = view.say("app.template.example_file")
             return self._send(200, app.example_template(), DOCX_TYPE,
@@ -316,7 +317,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if head == "job" and len(parts) == 2 and parts[1] in app.runner.jobs:
             return self._html(pages.job_page(view, parts[1]))
         if head == "api" and parts[1:2] == ["jobs"] and len(parts) == 3 and parts[2] in app.runner.jobs:
-            return self._json(app.runner.jobs[parts[2]].as_dict(view.language))
+            job = app.runner.jobs[parts[2]]
+            said = job.as_dict(view.language)
+            if said["pause"] is not None:
+                said["pause"]["key"] = app.runner.offers_key(job)
+            return self._json(said)
         if head == "api" and parts[1:] == ["running"]:
             job = app.runner.running()
             return self._json({"job": job.as_dict(view.language) if job else None})
@@ -350,6 +355,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 name = report_name(parts[1]) if parts[3] == library.REPORT_NAME else None
                 return self._file(library.loose_file(data_dir, parts[1], parts[3]), name)
         raise library.NotFound(path)
+
+    def _payment(self):
+        """What Settings shows of how the AI is paid; Codex is looked for only
+        when the way chosen uses it."""
+        chosen = company.payment(self.app.data_dir)
+        return {"chosen": chosen, "training_off": company.training_off(self.app.data_dir),
+                "status": self.app.runner.codex.status() if chosen != "keys" else None}
 
     # ── POST ─────────────────────────────────────────────────────────────────
 
@@ -386,6 +398,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/summary-model":
             company.set_summary_model(data_dir, data.get("model"))
             return self._json({"model": data["model"]})
+        if path == "/api/payment":
+            company.set_payment(data_dir, data.get("payment"))
+            return self._json({"payment": data["payment"]})
+        if path == "/api/chatgpt/check":
+            return self._json({"state": app.runner.codex.status(fresh=True).state})
+        if path == "/api/chatgpt/training":
+            company.set_training_off(data_dir, data.get("training_off"))
+            return self._json({"training_off": company.training_off(data_dir)})
+        if path == "/api/job/decide":
+            app.runner.decide(data.get("job"), data.get("choice"))
+            return self._json({"decided": True})
         if path == "/api/template/remove":
             return self._json({"removed": app.remove_template(data_dir)})
         if path == "/api/company":
@@ -402,7 +425,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 request = jobs.check_request(data, data_dir, app.uploads, pages.meeting_types(), pages.languages())
                 job = app.runner.start(request)
-            except jobs.JobError:
+            except (jobs.JobError, chatgpt.ChannelError):
                 app.uploads.discard([data.get("transcript"), data.get("recording"), data.get("notes")])
                 raise
             return self._json({"job": job.id})
@@ -526,7 +549,7 @@ class App:
 
     def __init__(self, data_dir, *, port=0, token=None, read_key=None, save_key=None, delete_key=None,
                  endpoint=gemini.ENDPOINT, sleep=time.sleep, retry_delays=None, opener=None,
-                 default_language=texts.DEFAULT_LANGUAGE, endpoints=None):
+                 default_language=texts.DEFAULT_LANGUAGE, endpoints=None, codex=None):
         from meetingtool.reading import credentials
         from meetingtool.report import document
 
@@ -543,7 +566,7 @@ class App:
         self.opener = opener or open_with_the_system
         self.uploads = jobs.Uploads(self.data_dir)
         self.runner = jobs.Runner(self.data_dir, self.read_key, endpoint=endpoint, sleep=sleep,
-                                  retry_delays=retry_delays, endpoints=endpoints)
+                                  retry_delays=retry_delays, endpoints=endpoints, codex=codex)
         self.httpd = Server((HOST, port), Handler)
         self.httpd.app = self
         self.port = self.httpd.server_address[1]

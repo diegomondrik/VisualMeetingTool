@@ -885,6 +885,11 @@ def revise(payload, error):
     return revised
 
 
+def _seen_worst(prompt):
+    """The most the request about what was seen can cost."""
+    return gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / writer.CHARS_PER_TOKEN, SEEN_OUTPUT_TOKENS)
+
+
 def _stage(stages, counters, name, call, refusals=()):
     """call(), recorded as a stage; if it fails, a QAError that also says what
     was spent in all and in each stage done, and the refusal before the last
@@ -940,10 +945,10 @@ def _write(path, text):
 def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
                    meeting_type=None, language=None, recording=None, endpoint=gemini.ENDPOINT, model=gemini.MODEL,
                    max_cost_usd=writer.MAX_COST_USD, retry_delays=gemini.RETRY_DELAYS, sleep=time.sleep,
-                   counters=None, add_meeting=None):
+                   counters=None, add_meeting=None, channel=None):
     """Write the register as summary.md in frames_dir (with qa.json, and the
     reading of the frames it read), only once every request succeeded.
-    `counters` and `add_meeting` are as for writer.write_summary."""
+    `counters`, `add_meeting` and `channel` are as for writer.write_summary."""
     gemini.check_key(key)
     frames_dir = Path(frames_dir)
     if not frames_dir.is_dir():
@@ -1027,7 +1032,8 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
             found = _stage(stages, counters, name, lambda: gemini.call_checked(
                 url, key, payload, check, worst, texts.Message("qa.what.register_part", part=part, parts=len(windows)),
                 retry_delays,
-                sleep, counters, max_cost_usd, revising, keep=frames_dir / gemini.KEPT_DIR), refusals)
+                sleep, counters, max_cost_usd, revising, keep=frames_dir / gemini.KEPT_DIR,
+                channel=channel), refusals)
         found, found_knowledge = found
         questions += found
         if last:
@@ -1038,24 +1044,32 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
     frames = gemini.frame_files(frames_dir)
     spans = {q.id: span_frames(frames, q.start, q.end) for q in questions if q.screen}
     wanted = sorted({path for paths in spans.values() for path in paths})
+    needing = {identifier: [path.name for path in paths] for identifier, paths in spans.items() if paths}
     readings = {}
     if wanted:
-        readings = _stage(stages, counters, texts.Message("qa.stage.frames"), lambda: gemini.read_listed(
-            url, key, wanted, retry_delays, sleep, counters, max_cost_usd, keep=frames_dir / gemini.KEPT_DIR),
-                          refusals)
-    needing = {identifier: [path.name for path in paths] for identifier, paths in spans.items() if paths}
+        def seen_cost(found):
+            return _seen_worst(build_seen_prompt(questions, needing, found, language))
+
+        def read_wanted():
+            kept = frames_dir / gemini.KEPT_DIR
+            found = gemini.read_listed(url, key, wanted, retry_delays, sleep, counters, max_cost_usd, keep=kept,
+                                       channel=channel)
+            return gemini.reread_pointing(found, url, key, wanted, retry_delays, sleep, counters, max_cost_usd,
+                                          seen_cost, kept, channel)
+
+        readings = _stage(stages, counters, texts.Message("qa.stage.frames"), read_wanted, refusals)
     seen = {}
     if needing:
         prompt = build_seen_prompt(questions, needing, readings, language)
         payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                    "generationConfig": {"temperature": 0.3, "maxOutputTokens": SEEN_OUTPUT_TOKENS,
                                         "responseMimeType": "application/json"}}
-        worst = gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / writer.CHARS_PER_TOKEN, SEEN_OUTPUT_TOKENS)
+        worst = _seen_worst(prompt)
         seen = _stage(stages, counters, texts.Message("qa.stage.seen"), lambda: gemini.call_checked(
             url, key, payload, lambda answer: check_seen(parse_json(answer, texts.Message("qa.what.screen_reading")),
                                                         needing, language),
             worst, texts.Message("qa.where.seen"), retry_delays, sleep, counters, max_cost_usd, revising,
-            keep=frames_dir / gemini.KEPT_DIR), refusals)
+            keep=frames_dir / gemini.KEPT_DIR, channel=channel), refusals)
 
     markdown = render(questions, grouped, seen, language)
     writer.check_frames(markdown, {path.name for path in frames})
@@ -1064,8 +1078,8 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
                                  seen=seen.get(q.id), span=needing.get(q.id, [])) for q in questions]}
     gemini.check_estimate(counters)
     if readings:
-        header = ["# What each frame read for the register shows (read by Gemini)", "",
-                  f"{len(readings)} of {len(frames)} frames, model {model}.", ""]
+        header = [f"# What each frame read for the register shows (read by {channel.label if channel else 'Gemini'})", "",
+                  f"{len(readings)} of {len(frames)} frames, model {channel.model if channel else model}.", ""]
         _write(frames_dir / READING_NAME, "\n".join(header) + "\n" + "\n\n".join(readings[path.name] for path in wanted)
                + "\n")
     _write(frames_dir / REGISTER_NAME, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
