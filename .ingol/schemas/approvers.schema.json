@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ingol.invalid/schemas/approvers.schema.json",
+  "title": "INGOL approvers policy",
+  "description": "Layer 1 of approval identity: who may sign which authority. Read from the protected base and frozen against it (protectedInputsFrozenAgainstBaseline): a pull request cannot add, change or remove it. For an authority keyed here, an APPROVED GitHub review by a listed login, not the pull request's author, on the head commit satisfies it. Every login must be in the people register and logins are unique per authority ignoring case; both are enforced in Go.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "approvers"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "approvers": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "owner_approval": { "$ref": "#/$defs/logins" },
+        "independent_review": { "$ref": "#/$defs/logins" },
+        "checker_workflow_review": { "$ref": "#/$defs/logins" },
+        "security_review": { "$ref": "#/$defs/logins" }
+      }
+    }
+  },
+  "$defs": {
+    "logins": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "description": "GitHub login: 1 to 39 characters, letters, digits and single hyphens, not starting or ending with a hyphen.",
+        "type": "string",
+        "maxLength": 39,
+        "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-[A-Za-z0-9])*$"
+      }
+    }
+  }
+}

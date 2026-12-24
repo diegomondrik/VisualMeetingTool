@@ -1,0 +1,26 @@
+schema_version: "1"
+work_item: 01MAJAPSBBRQH6JRFG4ZAR60K6
+status: approved
+next_gate: pin-on-main-then-reviews-then-approvals-then-integrate
+owner: "Carlos Diego Mondrik"
+executor: "Claude Code (construction role)"
+branch: work-item/01MAJAPSBBRQH6JRFG4ZAR60K6-politicas-y-zonas
+steps:
+  - level-zones-and-sensitive-paths
+  - rule-files-at-the-pinned-revision
+  - internal-material-out-of-git
+  - replica-of-the-protected-review
+  - independent-and-security-review
+evaluations:
+  - criterion: AC01
+    method: deterministic
+    control: ingol doctor and ingol audit, built from 755f127, report no blocked surface other than lanes.yaml.
+  - criterion: AC02
+    method: deterministic
+    control: ingol work lane on each part of the program, the installer and each sensitive path, with this tree as origin/main in a throwaway clone.
+  - criterion: AC03
+    method: deterministic
+    control: bootstrap-check at 755f127 on a baseline at the pin commit and this branch as the candidate.
+  - criterion: AC04
+    method: deterministic
+    control: git ls-files, a text search of the proposal, and the tests check of the pull request.

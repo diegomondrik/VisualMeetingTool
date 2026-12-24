@@ -25,6 +25,13 @@
     "owner": { "type": "string", "minLength": 1 },
     "executor": { "type": "string", "minLength": 1 },
     "branch": { "type": "string", "minLength": 1 },
+    "area": {
+      "description": "S3.2: the area of the project's distribution plan (.ingol/policies/distribution.yaml) this work item belongs to. Optional; written by ingol work new --area.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
     "steps": {
       "type": "array",
       "minItems": 1,

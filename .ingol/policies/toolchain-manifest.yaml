@@ -33,11 +33,14 @@ canonical_files:
   - .ingol/schemas/decision.schema.json
   - .ingol/schemas/decomposition.schema.json
   - .ingol/schemas/delegation.schema.json
+  - .ingol/schemas/distribution.schema.json
   - .ingol/schemas/entitlement.schema.json
   - .ingol/schemas/event.schema.json
   - .ingol/schemas/evidence.schema.json
   - .ingol/schemas/handoff.schema.json
   - .ingol/schemas/lease.schema.json
+  - .ingol/schemas/approvers.schema.json
+  - .ingol/schemas/people.schema.json
   - .ingol/schemas/plan.schema.json
   - .ingol/schemas/project.schema.json
   - .ingol/schemas/route.schema.json

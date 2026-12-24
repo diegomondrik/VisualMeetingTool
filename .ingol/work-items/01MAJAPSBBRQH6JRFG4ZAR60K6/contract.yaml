@@ -1,0 +1,55 @@
+schema_version: "1"
+id: 01MAJAPSBBRQH6JRFG4ZAR60K6
+objective: >
+  First work of version 3.0.0, second step, as approved by the owner on
+  2026-12-23 in docs/proposals/3.0.0-revision-focalizada-y-memoria-proposal.md.
+  The wrapper pin moves to INGOL 755f127 first, alone, on main. This change
+  then declares the project's level (3, client data) with the security
+  reviewer on, holds the whole program and its installer to level 4, because
+  every part of them can send, spend, keep or open client data, names the
+  sensitive paths, lets nothing take the fast lane, brings the rule files up to that INGOL
+  revision, keeps internal material out of the public repository, and records
+  the approved proposal. No product code changes.
+lane: controlled
+affected_surfaces:
+  - ".gitignore"
+  - ".ingol/policies/fast-lane.yaml"
+  - ".ingol/policies/project-level.yaml"
+  - ".ingol/policies/toolchain-manifest.yaml"
+  - ".ingol/schemas/approval.schema.json"
+  - ".ingol/schemas/approvers.schema.json"
+  - ".ingol/schemas/distribution.schema.json"
+  - ".ingol/schemas/people.schema.json"
+  - ".ingol/schemas/plan.schema.json"
+  - "docs/proposals/3.0.0-revision-focalizada-y-memoria-proposal.md"
+  - ".ingol/work-items/01MAJAPSBBRQH6JRFG4ZAR60K6/**"
+  - "docs/evidence/01MAJAPSBBRQH6JRFG4ZAR60K6/**"
+acceptance:
+  - id: AC01
+    description: >
+      INGOL's own commands, built from the pinned revision, report on this
+      tree: `ingol audit` 0 blocked, and `ingol doctor` 1 blocked, lanes.yaml,
+      a known limitation: that file is a protected input no pull request can
+      change, and the line it lacks covers docs/architecture/, a folder this
+      project does not have. Its result lines are committed
+      in ingol-checks.txt.
+  - id: AC02
+    description: >
+      With these policies as the protected base, `ingol work lane` asks for
+      independent and security review, in the standard lane, on the program
+      (each of its folders and the loose files disk.py and word_package.py) and
+      the installer's files, and for the controlled lane with the owner's
+      approval on the key store, the repository guard and its test, the pinned
+      dependencies, .gitignore and the workflows. Nothing is fast, README.md
+      and the manual included (INGOL asks for one fast path, so README.md is
+      named and also listed as never fast). Output committed as ingol-checks.txt.
+  - id: AC03
+    description: >
+      The protected review, run locally at the pinned revision with the pin
+      commit as its base, reports no failure other than the approval records
+      that people have yet to write. Output committed as replica.txt.
+  - id: AC04
+    description: >
+      No internal material is tracked, the proposal holds no commercial
+      content and no client data, and the tests of the project pass on the
+      pull request.

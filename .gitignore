@@ -47,6 +47,9 @@ generated/
 /meetings/
 /projects/
 
+# Local working folders and files of the root.
+/_*
+
 # Credentials.
 .env
 *.env

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ingol.invalid/schemas/people.schema.json",
+  "title": "INGOL people register",
+  "description": "L-52: the people of a project, each bound to the GitHub login of the account they open pull requests and sign with, and every spelling of their name they sign with. Read from the protected base and frozen against it (protectedInputsFrozenAgainstBaseline): a pull request cannot add, change or remove it. Logins are unique ignoring case and no name belongs to two people under the approver-name equivalence; both rules are enforced in Go, since JSON Schema cannot compare items of different entries.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "people"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "1" },
+    "people": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["login", "names"],
+        "properties": {
+          "login": {
+            "description": "GitHub login: 1 to 39 characters, letters, digits and single hyphens, not starting or ending with a hyphen.",
+            "type": "string",
+            "maxLength": 39,
+            "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-[A-Za-z0-9])*$"
+          },
+          "names": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+          }
+        }
+      }
+    }
+  }
+}
