@@ -127,22 +127,26 @@ class Job:
         self.decided = threading.Event()
         self.kept = None  # after a failure that kept what was paid: {"run", "paid_usd"}
         self.started = time.monotonic()
+        self.waiting = None  # time.monotonic() when it began to wait for the person
         self.seconds = 0.0
 
     def as_dict(self, language=texts.DEFAULT_LANGUAGE):
         """The job as the page reads it, in the application's language: what
         failed is said in it, and what came from outside comes as `detail`."""
-        seconds = self.seconds if self.state not in ACTIVE else time.monotonic() - self.started
+        seconds = self.seconds if self.state not in ACTIVE else (self.waiting or time.monotonic()) - self.started
         error, detail = texts.said(self.error, language)
-        return {"id": self.id, "state": self.state, "project": self.request["project"],
+        pause, state = self.pause, self.state
+        if state == "paused" and pause is None:
+            state = "running"  # it was answered right now
+        return {"id": self.id, "state": state, "project": self.request["project"],
                 "title": self.request["title"], "stages": [stage.as_dict(language) for stage in self.stages],
                 "spent_usd": round(self.counters["spent"], 4), "before_usd": round(self.before, 4),
                 "max_cost_usd": self.request["max_cost"], "seconds": round(seconds, 1), "error": error, "detail": detail,
                 "failed_stage": label(self.failed_stage, language), "failed_stage_name": self.failed_stage,
-                "meeting": self.meeting_id, "kept": self.kept, "pause": self._pause_as_dict(language)}
+                "meeting": self.meeting_id, "kept": self.kept, "pause": self._pause_as_dict(pause, language)}
 
-    def _pause_as_dict(self, language):
-        pause = self.pause
+    @staticmethod
+    def _pause_as_dict(pause, language):
         if pause is None:
             return None
         said, detail = texts.said(pause["message"], language)
@@ -403,6 +407,7 @@ def kept_runs(data_dir, project_id):
                       "format": str(record.get("format", "")), "failed_stage": str(record.get("failed_stage", "")),
                       "use": str(record.get("use", "")),
                       "paid_usd": round(paid_before(run), 4),
+                      "unknown_usd": record["unknown_usd"] if spending.amount(record.get("unknown_usd")) else 0.0,
                       "failed_utc": str(record.get("failed_utc", ""))})
     return sorted(found, key=lambda run: run["failed_utc"], reverse=True)
 
@@ -457,6 +462,9 @@ def _settle_cut_saves(data_dir):
         named = _named_folders(project_dir)
         for run in cut:
             if f"{library.RESULTS_DIR}/{run.name}" in named:
+                fingerprint = (_kept_record(run) or {}).get("fingerprint")
+                if isinstance(fingerprint, str):
+                    spending.finish(data_dir, fingerprint, run.name)
                 (run / KEPT_RECORD).unlink()
             else:
                 (project_dir / library.PROCESSING_DIR).mkdir(exist_ok=True)
@@ -642,9 +650,9 @@ class Runner:
             job.decided.clear()
             stage.state, job.failed_stage = "paused", ""
             job.pause, job.state = pause | {"id": secrets.token_hex(8)}, "paused"
-        waiting = time.monotonic()
+        job.waiting = time.monotonic()
         job.decided.wait()
-        job.started += time.monotonic() - waiting  # the meeting's time is not the person's
+        job.started, job.waiting = job.started + time.monotonic() - job.waiting, None  # that time is the person's
         if job.decision in ("closed", "stop"):
             stage.state, job.failed_stage = "failed", stage.name
             if job.decision == "closed":
@@ -866,7 +874,7 @@ class Runner:
                                                  else 0.0) + job.counters["unknown"], 4),
                               failed_stage=job.failed_stage, failed_utc=store._now_utc())
                 disk.write_text(work / KEPT_RECORD, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
-                job.kept = {"run": work.name, "paid_usd": record["paid_usd"]}
+                job.kept = {"run": work.name, "paid_usd": record["paid_usd"], "unknown_usd": record["unknown_usd"]}
             else:
                 shutil.rmtree(work, ignore_errors=True)
         for leftover in (request["transcript"], request.get("notes")):  # never the recording: it is the person's

@@ -189,9 +189,10 @@ def _from_openai(answer):
     if isinstance(usage, dict) and "input_tokens" in usage:
         details = usage.get("output_tokens_details")
         reasoning = details.get("reasoning_tokens", 0) if isinstance(details, dict) else 0
-        output = usage.get("output_tokens", 0)
+        output = usage.get("output_tokens")  # not a number: None, and its cost is not known (gemini._tokens)
+        whole = type(output) is int and type(reasoning) is int
         shaped["usageMetadata"] = {"promptTokenCount": usage.get("input_tokens", 0),
-                                   "candidatesTokenCount": max(0, output - reasoning),
+                                   "candidatesTokenCount": max(0, output - reasoning) if whole else None,
                                    "thoughtsTokenCount": reasoning}
     if answer.get("model"):
         shaped["modelVersion"] = answer["model"]
@@ -211,7 +212,7 @@ def _from_anthropic(answer):
     usage = answer.get("usage")
     if isinstance(usage, dict) and "input_tokens" in usage:
         shaped["usageMetadata"] = {"promptTokenCount": usage.get("input_tokens", 0),
-                                   "candidatesTokenCount": usage.get("output_tokens", 0), "thoughtsTokenCount": 0}
+                                   "candidatesTokenCount": usage.get("output_tokens"), "thoughtsTokenCount": 0}
     if answer.get("model"):
         shaped["modelVersion"] = answer["model"]
     return shaped

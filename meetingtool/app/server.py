@@ -372,6 +372,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         names = {project["id"]: project["name"] for project in library.projects(self.app.data_dir)}
         try:
             lines = spending.month(self.app.data_dir, found["month"])
+            spending.used_by(self.app.data_dir, "")  # another month's record that is damaged stops what pays too
         except spending.SpendingError as error:
             return found | {"problem": error.text(view.language)}
         found["projects"] = sorted(((names.get(project, project), line) for project, line in lines.items()),

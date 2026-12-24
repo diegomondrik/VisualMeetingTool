@@ -434,7 +434,8 @@ function pausedNotice(place, job) {
 function keptNotice(place, job) {
   const notice = document.createElement("p");
   notice.className = "hint kept";
-  notice.textContent = text("js.kept", { paid: money(job.kept.paid_usd) });
+  notice.textContent = text("js.kept", {
+    paid: stageCost({ cost_usd: job.kept.paid_usd, unknown_usd: job.kept.unknown_usd }) });
   place.appendChild(notice);
   const form = document.createElement("p");
   const button = document.createElement("button");

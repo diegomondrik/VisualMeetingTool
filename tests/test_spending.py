@@ -12,6 +12,7 @@ from meetingtool import disk, spending
 from meetingtool.app import company, jobs, library
 from meetingtool.projects import store
 from meetingtool.reading import gemini
+from meetingtool.summary import providers
 from tests import test_summary
 from tests.test_app import Processing, Running, no_usage
 from tests.test_chatgpt import Paying
@@ -76,6 +77,10 @@ class CapsTest(Running):
     def test_settings_that_cannot_be_read_stop_what_pays_until_the_caps_are_saved(self):
         for damaged in ("{", "[]", '{"caps": '):
             (self.data / company.SETTINGS_NAME).write_text(damaged, encoding="utf-8")
+            self.assertRaises(company.SettingsError, company.caps, self.data, paying=True)
+            for path, other in (("/api/language", {"language": "en"}), ("/api/payment", {"payment": "keys"}),
+                                ("/api/company", {"name": "Empresa"})):
+                self.assertIn("topes de nuevo", str(self.api(path, other, expect=400)))
             self.assertRaises(company.SettingsError, company.caps, self.data, paying=True)
             self.assertIn("hasta que guardes los topes de nuevo", self.page("/settings"))
             self.api("/api/caps", {"meeting": "1", "reviews": "1", "project": "1", "month": "1"})
@@ -187,6 +192,11 @@ class RecordTest(Recording):
                 for page in ("/settings", f"/p/{self.project}/new"):
                     self.assertIn("no se puede leer el registro de lo gastado", self.page(page))
 
+    def test_another_months_record_that_cannot_be_read_is_said_in_settings(self):
+        (self.data / "spending-2025-01.json").write_text("{", encoding="utf-8")
+        self.assertIn("spending-2025-01.json", self.page("/settings"))
+        self.assertRaises(spending.SpendingError, jobs.already_used, self.data, "huella")
+
     def test_a_run_that_passes_the_end_of_a_month_counts_where_it_began(self):
         with mock.patch.object(gemini, "today", return_value=datetime.date(2026, 11, 30)):
             meter = self.meter()
@@ -236,7 +246,10 @@ class BeforeTest(Processing):
         self.assertIn("over", self.ask(over_the_month={"project": 0.5, "month": 0.45}))  # it was shown less
         for nothing in (True, {}, {"project": float("1e999"), "month": True}):
             self.assertIn("over", self.ask(over_the_month=nothing))
-        job = self.wait(self.ask(over_the_month={"project": 0.5, "month": 0.5})["job"])
+        meters, real = [], spending.Meter
+        with mock.patch.object(spending, "Meter", side_effect=lambda *a, **k: meters.append(real(*a, **k)) or meters[-1]):
+            job = self.wait(self.ask(over_the_month={"project": 0.5, "month": 0.5})["job"])
+        self.assertEqual(meters[0].granted, {"project": 0.5, "month": 0.5})  # up to what was shown, and no more
         self.assertEqual(job["state"], "done", job["error"])  # and does not ask again within what was allowed
         self.assertAlmostEqual(spending.month(self.data)[self.project]["spent"], job["spent_usd"], places=4)
 
@@ -366,6 +379,17 @@ class DuringTest(Processing):
         self.assertAlmostEqual(jobs.already_used(self.data, "huella"), 0.4)
         self.assertAlmostEqual(spending.used_by(self.data, "huella", unknown=True), 0.3)
         self.assertEqual(jobs.already_used(self.data, "otra"), 0.0)
+        with mock.patch.object(spending, "this_month", return_value="2020-01"):
+            old = spending.Meter(self.data, self.project, "run", 5, lambda: spending.CAPS, None, meeting="huella")
+        old.reserve(0.0, 0.2, "x")
+        self.assertAlmostEqual(jobs.already_used(self.data, "huella"), 0.6)  # attempts of any month
+        # The process died after saving the meeting: the next start settles it.
+        run = self.data / self.project / library.RESULTS_DIR / "run"
+        run.mkdir(parents=True)
+        (run / jobs.KEPT_RECORD).write_text('{"fingerprint": "huella"}', encoding="utf-8")
+        with mock.patch.object(jobs, "_named_folders", return_value={"results/run"}):
+            jobs.clear_leftovers(self.data)
+        self.assertEqual(jobs.already_used(self.data, "huella"), 0.0)
 
     def test_the_wait_shows_what_was_paid_and_does_not_count_as_time(self):
         job = self.process(max_cost=self.cap_of_one_summary())
@@ -373,6 +397,7 @@ class DuringTest(Processing):
         self.assertEqual((paused["attempts"], paused["refused"]), (1, 1))
         self.assertAlmostEqual(sum(stage["cost_usd"] for stage in job["stages"]), over["spent"], places=3)
         time.sleep(3)
+        self.assertLess(self.wait(job["id"])["seconds"], job["seconds"] + 1)
         self.api("/api/job/decide", {"job": job["id"], "choice": "stop", "question": job["pause"]["id"]})
         ended = self.wait(job["id"])
         self.assertLess(ended["stages"][2]["seconds"], paused["seconds"] + 1)
@@ -382,6 +407,7 @@ class DuringTest(Processing):
         self.fake.script[:] = [no_usage, test_summary.returning("nada"), test_summary.returning("nada")]
         failed = self.process(max_cost=5)
         self.assertEqual(failed["state"], "failed")
+        self.assertIn("+ desconocido</td>", self.page(f"/p/{self.project}"))
         self.fake.script[:] = self.script()[2:]
         job = self.process(max_cost=5)
         self.assertEqual(job["state"], "done", job["error"])
@@ -465,6 +491,14 @@ class OptionalTest(unittest.TestCase):
 # ── AC04: what is not known is said ──────────────────────────────────────────
 
 class OddAnswerTest(unittest.TestCase):
+    def test_the_other_providers_say_when_their_tokens_are_not_known(self):
+        for shape in (providers._from_openai, providers._from_anthropic):
+            for usage in ({"input_tokens": 5}, {"input_tokens": 5, "output_tokens": None},
+                          {"input_tokens": 5, "output_tokens": "7"}):
+                self.assertIsNone(gemini._tokens(shape({"usage": usage})["usageMetadata"]))
+            known = shape({"usage": {"input_tokens": 5, "output_tokens": 7}})["usageMetadata"]
+            self.assertEqual(gemini._tokens(known), [5, 7, 0])
+
     def test_tokens_that_make_no_sense_and_a_gateway_that_gave_up_cost_the_most_they_could(self):
         class Meter:
             settled = []

@@ -74,11 +74,16 @@ def _write(data_dir, settings):
     disk.write_text(folder / SETTINGS_NAME, json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
 
 
-def _change(data_dir, change):
+def _change(data_dir, change, repair=False):
     """Read the settings, change them and write them back holding the data
-    folder's lock, so two changes at once keep both (WI20, R01)."""
+    folder's lock, so two changes at once keep both (WI20, R01). Settings
+    that cannot be read are written anew only by saving the caps (`repair`):
+    any other change would put the owner's caps in the place of the person's
+    without a word."""
     folder = store.check_data_dir(Path(data_dir))
     with store.data_lock(folder):
+        if not repair:
+            caps(folder, paying=True)
         settings = _read(folder)
         change(settings)
         _write(folder, settings)
@@ -158,7 +163,7 @@ def caps(data_dir, paying=False):
 
 def set_caps(data_dir, values):
     kept = spending.check_caps(values)
-    _change(data_dir, lambda settings: settings.update(caps=kept))
+    _change(data_dir, lambda settings: settings.update(caps=kept), repair=True)
 
 
 def training_off(data_dir):

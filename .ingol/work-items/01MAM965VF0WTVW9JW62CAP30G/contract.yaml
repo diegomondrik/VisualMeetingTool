@@ -24,6 +24,7 @@ affected_surfaces:
   - "meetingtool/texts/es.py"
   - "tests/test_app.py"
   - "tests/test_chatgpt.py"
+  - "tests/test_data_integrity.py"
   - "tests/test_media.py"
   - "tests/test_modelo_app.py"
   - "tests/test_proveedores.py"

@@ -677,7 +677,7 @@ TEXTS = {
     # WI-3.0.0-4: the spending caps, what the month spent, and the question when a request could go over one.
     "spending.bad_cap": "«{cap}» must be a number of dollars between {least:.2f} and {top:.2f}",
     "spending.unreadable": (
-        "the record of what was spent this month cannot be read ({path}): without it, what is left of the caps "
+        "the record of what was spent cannot be read ({path}): without it, what is left of the caps "
         "is not known, so nothing paid is sent[[: {detail}]]"),
     "app.caps.title": "Spending caps",
     "app.caps.hint": (

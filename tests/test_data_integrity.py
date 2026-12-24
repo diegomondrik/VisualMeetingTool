@@ -402,7 +402,8 @@ class KeptRunTest(Processing):
         self.assertEqual((failed["state"], failed["failed_stage_name"]), ("failed", "report"))
         paid = len(self.fake.requests)
         self.assertEqual(paid, 2)  # the reading and the summary
-        self.assertEqual(failed["kept"], {"run": self.processing()[0], "paid_usd": round(failed["spent_usd"], 4)})
+        self.assertEqual(failed["kept"], {"run": self.processing()[0], "unknown_usd": 0.0,
+                                          "paid_usd": round(failed["spent_usd"], 4)})
         self.assertEqual(store.list_meetings(self.data, self.project), [])
         self.assertEqual(self.results(), [])
         done = self.process()
