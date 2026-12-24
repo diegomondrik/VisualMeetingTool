@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from meetingtool import disk, spending
-from meetingtool.app import company, jobs, library
+from meetingtool.app import company, jobs, library, pages
 from meetingtool.projects import store
 from meetingtool.reading import gemini
 from meetingtool.summary import providers
@@ -545,6 +545,19 @@ class UnknownTest(Processing):
         self.assertIn("no se sabe si se cobraron", page)
         self.assertAlmostEqual(spending.month(self.data)[self.project]["unknown"], reading["unknown_usd"], places=3)
         self.assertIn("no se sabe si se cobraron", self.page("/settings"))
+
+
+class SmallCostTest(Recording):
+    def test_a_cost_under_half_a_cent_is_seen_in_the_projects_page(self):
+        folder = self.data / self.project / library.PROCESSING_DIR / "una-reunion"
+        (folder / gemini.KEPT_DIR).mkdir(parents=True)
+        (folder / gemini.KEPT_DIR / "a.json").write_text('{"cost_usd": 0.0039}', encoding="utf-8")
+        (folder / jobs.KEPT_RECORD).write_text('{"title": "x", "paid_usd": 0.0039}', encoding="utf-8")
+        self.assertIn("<td>&lt;US$0,01</td>", self.page(f"/p/{self.project}"))
+        run = {"cost_usd": 0.0039}
+        self.assertIn("&lt;US$0,01", pages._result_cells(pages.View("es"), {"format": "summary", "run": run}))
+        run |= {"unknown_usd": 0.0039}
+        self.assertIn("desconocido", pages._result_cells(pages.View("es"), {"format": "summary", "run": run}))
 
 
 class SubscriptionTest(Paying):

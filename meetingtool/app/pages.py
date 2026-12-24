@@ -239,7 +239,9 @@ def _result_cells(view, result):
     if not result:
         return "<td>—</td><td>—</td>"
     run = result.get("run") or {}
-    cost = view.money(run["cost_usd"]) if isinstance(run.get("cost_usd"), (int, float)) else "—"
+    cost = "—"
+    if isinstance(run.get("cost_usd"), (int, float)):
+        cost = e(_known(view, {name: run[name] for name in ("cost_usd", "unknown_usd") if spending.amount(run.get(name))}))
     return f"<td>{e(view.name(FORMAT_KEYS, result['format']))}</td><td>{cost}</td>"
 
 
@@ -273,7 +275,8 @@ def _kept_block(view, project, kept):
     rows = "".join(
         f'<tr><td>{e(k["date"])}</td><td>{e(k["title"])}</td><td>{e(view.name(FORMAT_KEYS, k["format"]))}'
         f'{" · " + view.t("app.use.conversation") if k.get("use") == "conversation" else ""}</td>'
-        f'<td>{e(view.name(STAGE_KEYS, k["failed_stage"]))}</td><td>{_known(view, {"cost_usd": k["paid_usd"], "unknown_usd": k["unknown_usd"]})}</td>'
+        f'<td>{e(view.name(STAGE_KEYS, k["failed_stage"]))}</td>'
+        f'<td>{e(_known(view, {"cost_usd": k["paid_usd"], "unknown_usd": k["unknown_usd"]}))}</td>'
         f'<td><form data-api="/api/kept/discard" data-confirm="{view.t("app.kept.confirm", title=k["title"])}">'
         f'<input type="hidden" name="project" value="{e(project["id"])}">'
         f'<input type="hidden" name="run" value="{e(k["run"])}">'

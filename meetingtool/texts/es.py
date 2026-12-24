@@ -689,7 +689,8 @@ TEXTS = {
         "claves; tu suscripción de ChatGPT no suma."),
     "app.caps.unreadable": (
         "no se pueden leer los ajustes guardados ({path}): sin ellos no se sabe qué topes pusiste, así que no se "
-        "envía nada pago hasta que guardes los topes de nuevo en Ajustes"),
+        "envía nada pago hasta que guardes los topes de nuevo en Ajustes. Al guardarlos, los demás ajustes vuelven "
+        "a su valor inicial, también cómo se paga la IA: revisalos antes de procesar"),
     "app.caps.meeting": "Procesar una reunión",
     "app.caps.meeting_hint": "Leer las imágenes y escribir el resumen.",
     "app.caps.reviews": "Revisiones automáticas de una reunión",

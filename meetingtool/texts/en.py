@@ -685,7 +685,8 @@ TEXTS = {
         "keys; your ChatGPT subscription adds nothing."),
     "app.caps.unreadable": (
         "the saved settings cannot be read ({path}): without them your caps are not known, so nothing paid is "
-        "sent until you save the caps again in Settings"),
+        "sent until you save the caps again in Settings. When you save them, the other settings go back to their "
+        "first values, how the AI is paid included: check them before processing"),
     "app.caps.meeting": "Processing a meeting",
     "app.caps.meeting_hint": "Reading the images and writing the summary.",
     "app.caps.reviews": "Automatic reviews of a meeting",
