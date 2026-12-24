@@ -42,8 +42,8 @@ TEXTS = {
     "credentials.refused": "el Administrador de credenciales de Windows no dejó guardar la clave (error {code})",
     "credentials.cannot_delete": "el Administrador de credenciales de Windows no dejó borrar la clave (error {code})",
     "gemini.no_text": "la respuesta del servicio de IA no trae texto ({kind})",
-    "gemini.unfinished": "la respuesta de Gemini no terminó bien (finishReason {finish})",
-    "gemini.blocks": "la respuesta de Gemini no trae un bloque por imagen, de la {first} a la {last}: faltan "
+    "gemini.unfinished": "la respuesta de la IA no terminó bien (finishReason {finish})",
+    "gemini.blocks": "la respuesta de la IA no trae un bloque por imagen, de la {first} a la {last}: faltan "
                      "{missing}, repetidas {repeated}, no mandadas {extra}",
     "gemini.reason.not_json": "la respuesta no es JSON",
     "gemini.reason.no_answer": "sin respuesta ({kind})",
@@ -118,9 +118,9 @@ TEXTS = {
     "qa.where.question": "la pregunta {number}",
     "qa.where.knowledge": "el conocimiento «{group}»",
     "qa.where.seen": "lo que se vio en pantalla",
-    "qa.unfinished": "el {what} de Gemini no terminó bien (finishReason {finish})",
-    "qa.not_json": "el {what} de Gemini no es JSON",
-    "qa.not_object": "el {what} de Gemini no es un objeto JSON",
+    "qa.unfinished": "{what}: la respuesta de la IA no terminó bien (finishReason {finish})",
+    "qa.not_json": "{what}: la respuesta de la IA no es JSON",
+    "qa.not_object": "{what}: la respuesta de la IA no es un objeto JSON",
     "qa.not_text": "{where}: «{key}» no es texto",
     "qa.mentions_frame": "{where} menciona una imagen",
     "qa.invented_date": "{where} escribe una fecha que la transcripción no dice ({dates})",
@@ -242,7 +242,7 @@ TEXTS = {
     "app.nav.projects": "Proyectos",
     "app.nav.settings": "Ajustes",
     "app.footer": "Esta página la sirve tu propia máquina: nada de lo que ves sale de ella, salvo lo que se manda al "
-                  "procesar a Gemini y al proveedor del modelo que escribe el resumen.",
+                  "procesar a la IA elegida en Ajustes.",
     "app.detail": "Detalle: {detail}",
     "app.day": "{day}/{month}/{year}",
     "app.error.cannot_show": "No se puede mostrar",
@@ -359,7 +359,7 @@ TEXTS = {
     "app.company.use_logo": "Usar este logo",
     "app.company.remove_logo": "Quitar el logo",
     "app.key.title": "Claves",
-    "app.key.intro": "Cada proveedor tiene su clave, guardada en el Administrador de credenciales de Windows. La de "
+    "app.key.intro.keys": "Cada proveedor tiene su clave, guardada en el Administrador de credenciales de Windows. La de "
                      "Gemini hace falta siempre (lee las imágenes); la de OpenAI o la de Anthropic, sólo si el resumen "
                      "lo escribe un modelo suyo.",
     "app.key.of": "Clave de {provider}",
@@ -367,8 +367,8 @@ TEXTS = {
     "app.key.none": "No hay una clave guardada.",
     "app.key.hint.gemini": "Tiene que ser de un proyecto de Google Cloud con facturación activa: en el nivel gratuito "
                            "Google puede usar lo que se le manda, y las reuniones son datos del cliente.",
-    "app.key.hint.openai": "Una clave de la API de OpenAI (platform.openai.com), que se paga por uso: una suscripción "
-                           "de ChatGPT no sirve. Según OpenAI, lo que llega por la API no se usa para entrenar.",
+    "app.key.hint.openai": "Una clave de la API de OpenAI (platform.openai.com), que se paga por uso, aparte "
+                           "de una suscripción de ChatGPT. Según OpenAI, lo que llega por la API no se usa para entrenar.",
     "app.key.hint.anthropic": "Una clave de la API de Anthropic (platform.claude.com), que se paga por uso: una "
                               "suscripción de Claude no sirve.",
     "app.key.new": "Clave nueva",
@@ -546,4 +546,72 @@ TEXTS = {
     "js.discard": "Descartar lo guardado",
     "js.discard_confirm": "¿Descartar lo guardado? Procesar de nuevo esta reunión lo volvería a pagar.",
     "js.discarded": "Descartado.",
+    # WI-3.0.0-2: how the AI is paid, and the person's ChatGPT subscription.
+    "chatgpt.unavailable": "Codex no respondió o rechazó el pedido[[: {reason}]]",
+    "chatgpt.quota": "se agotó el cupo de tu plan de ChatGPT",
+    "chatgpt.not_ready.missing": "No se encontró la aplicación Codex, de OpenAI, en esta computadora.",
+    "chatgpt.not_ready.old": "La versión de Codex instalada no sirve para esto: actualizala.",
+    "chatgpt.not_ready.signed_out": "Codex está instalado, pero no tiene la sesión iniciada.",
+    "chatgpt.not_ready.key": (
+        "Codex está usando una clave paga, no tu suscripción: cerrá esa sesión e iniciala con ChatGPT."),
+    "app.payment.title": "Cómo se paga la IA",
+    "app.payment.combined": "Google + mi ChatGPT",
+    "app.payment.combined.what": (
+        "Tu clave de Google lee las imágenes y escribe el registro de preguntas. Tu suscripción de ChatGPT "
+        "escribe el resumen."),
+    "app.payment.combined.cost": "Pagás solo lo de Google. El resumen usa el cupo de tu plan.",
+    "app.payment.keys": "Solo claves",
+    "app.payment.keys.what": "Cada paso se paga por uso con tus claves.",
+    "app.payment.keys.cost": "Para quien no tiene ChatGPT.",
+    "app.payment.chatgpt": "Solo ChatGPT",
+    "app.payment.chatgpt.what": "Tu suscripción hace todo: lee las imágenes y escribe el resumen o el registro.",
+    "app.payment.chatgpt.cost": (
+        "No se paga aparte, pero usa más cupo y tarda más: una reunión con muchas imágenes puede llevar más "
+        "de media hora."),
+    "app.payment.save": "Guardar",
+    "app.settings.unknown_payment": "no hay una forma de pago {value!r}",
+    "app.chatgpt.title": "Tu suscripción de ChatGPT",
+    "app.chatgpt.ready": "Lista para usar",
+    "app.chatgpt.ready_detail": "Codex {version} · sesión iniciada",
+    "app.chatgpt.not_ready": "Todavía no está lista",
+    "app.chatgpt.step1": "Instalá la aplicación Codex, de OpenAI, o actualizala.",
+    "app.chatgpt.step2": "Abrila e iniciá sesión con tu cuenta de ChatGPT.",
+    "app.chatgpt.step3": "Volvé acá y tocá Comprobar.",
+    "app.chatgpt.check": "Comprobar",
+    "app.chatgpt.training_title": "Antes de usarla con reuniones de clientes",
+    "app.chatgpt.training": (
+        "En los planes Free, Plus y Pro, OpenAI puede usar lo que se le envía para entrenar sus modelos, "
+        "salvo que lo desactives en ChatGPT: Configuración → Controles de datos → «Mejorar el modelo para "
+        "todos»."),
+    "app.chatgpt.training_off": "Ya lo desactivé, o mi plan es de empresa",
+    "app.chatgpt.save": "Guardar",
+    "app.chatgpt.training_why": (
+        "La aplicación no puede ver esa opción: por eso te lo pregunta. Sin esta confirmación no envía "
+        "reuniones por la suscripción."),
+    "app.model.quota": "usa tu cupo",
+    "app.model.hint_quota": "Con «Solo claves» también aparecen los de Claude y Google, con su costo.",
+    "app.key.intro.combined": (
+        "Las claves se guardan en el Administrador de credenciales de Windows. Con la forma de pago elegida "
+        "hace falta la de Gemini."),
+    "app.key.intro.chatgpt": "Con la forma de pago elegida no hace falta ninguna clave.",
+    "app.key.spare": "Otras claves, que no hacen falta con lo que elegiste",
+    "app.key.spare_hint": (
+        "La de OpenAI permite terminar un resumen si se agota el cupo de ChatGPT, solo si vos lo pedís."),
+    "app.request.training": (
+        "falta confirmar en Ajustes que OpenAI no entrena con lo que enviás por tu suscripción de ChatGPT"),
+    "app.run.not_paused": "esa reunión no está en pausa",
+    "app.run.stopped": "la dejaste para después cuando se agotó el cupo de ChatGPT",
+    "app.run.key_over_ceiling": (
+        "con tu clave podía costar hasta US${worst:.2f}, y con US${spent:.2f} ya gastados pasaría el techo de"
+        " US${ceiling:.2f}"),
+    "js.state.paused": "en pausa",
+    "js.with_chatgpt": "con tu ChatGPT",
+    "js.pause.title": "Se agotó el cupo de tu ChatGPT.",
+    "js.pause.failed": "Tu ChatGPT no pudo seguir: {error}.",
+    "js.pause.until": "OpenAI dice que se renueva: {until}.",
+    "js.pause.kept": "Lo que ya se hizo queda guardado y no se vuelve a pagar.",
+    "js.pause.again": "Seguir",
+    "js.pause.key": "Terminar con mi clave de OpenAI (unos {cost})",
+    "js.pause.stop": "Dejarla para después",
+    "js.pause.never": "La aplicación nunca pasa sola a una clave paga: solo si tocás el botón de la clave.",
 }

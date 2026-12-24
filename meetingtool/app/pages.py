@@ -324,7 +324,8 @@ def _cost_block(view, run):
         return ""
     stages = "".join(
         f"<tr><td>{e(stage_label(view, stage))}</td><td>{e(view.name(STATE_KEYS, stage.get('state'), ''))}</td>"
-        f"<td>{float(stage.get('seconds', 0)):.0f} s</td><td>{view.money(float(stage.get('cost_usd', 0)))}</td></tr>"
+        f"<td>{float(stage.get('seconds', 0)):.0f} s</td><td>"
+        f"{view.t('js.with_chatgpt') if stage.get('subscription') else view.money(float(stage.get('cost_usd', 0)))}</td></tr>"
         for stage in run.get("stages", []) if isinstance(stage, dict))
     total = view.markup("app.cost.total_html", spent=view.money(float(run.get("cost_usd", 0))),
                         ceiling=view.money(float(run.get("max_cost_usd", 0))),
@@ -469,25 +470,76 @@ def _language_block(view):
             "<p class=\"message\" role=\"status\"></p></form></section>")
 
 
-def _model_block(view, chosen):
+# Each way of paying: its name, what it does and what it costs.
+PAYMENT_KEYS = {
+    "combined": ("app.payment.combined", "app.payment.combined.what", "app.payment.combined.cost"),
+    "keys": ("app.payment.keys", "app.payment.keys.what", "app.payment.keys.cost"),
+    "chatgpt": ("app.payment.chatgpt", "app.payment.chatgpt.what", "app.payment.chatgpt.cost")}
+KEYS_INTRO = {"keys": "app.key.intro.keys", "combined": "app.key.intro.combined", "chatgpt": "app.key.intro.chatgpt"}
+CHATGPT_STEPS = ("app.chatgpt.step1", "app.chatgpt.step2", "app.chatgpt.step3")
+
+
+def _payment_block(view, chosen):
+    """How the AI is paid (WI-3.0.0-2): one choice for each way."""
+    choices = []
+    for way, (key, what, cost) in PAYMENT_KEYS.items():
+        mark = f" <small>· {view.t('app.model.recommended')}</small>" if way == "combined" else ""
+        choices.append(f"<label class=\"way\"><input type=\"radio\" name=\"payment\" value=\"{way}\""
+                       f"{' checked' if way == chosen else ''}><b>{view.t(key)}{mark}</b>"
+                       f"<span>{view.t(what)}</span><span class=\"hint\">{view.t(cost)}</span></label>")
+    return (f"<section class=\"card\"><h2>{view.t('app.payment.title')}</h2>"
+            f"<form data-api=\"/api/payment\" data-then=\"reload\">{''.join(choices)}"
+            f"<button type=\"submit\">{view.t('app.payment.save')}</button><p class=\"message\" role=\"status\"></p>"
+            "</form></section>")
+
+
+def _chatgpt_block(view, payment):
+    """The person's subscription: whether it can be used, what is missing,
+    and whether they said OpenAI does not train on what they send."""
+    status = payment["status"]
+    if status.ready:
+        said = (f"<p><span class=\"good\">✓ {view.t('app.chatgpt.ready')}</span> <span class=\"hint\">"
+                f"{view.t('app.chatgpt.ready_detail', version=status.version)}</span></p>")
+    else:
+        steps = "".join(f"<li>{view.t(step)}</li>" for step in CHATGPT_STEPS)
+        said = (f"<p><span class=\"bad\">✕ {view.t('app.chatgpt.not_ready')}</span></p>"
+                f"<p>{e(status.message.text(view.language))}</p><ol>{steps}</ol>")
+    check = ("<form data-api=\"/api/chatgpt/check\" data-then=\"reload\"><button type=\"submit\""
+             f"{' class=\"secondary\"' if status.ready else ''}>{view.t('app.chatgpt.check')}</button>"
+             "<p class=\"message\" role=\"status\"></p></form>")
+    notice = ("<div class=\"notice\">"
+              f"<b>{view.t('app.chatgpt.training_title')}</b><p>{view.t('app.chatgpt.training')}</p>"
+              "<form data-api=\"/api/chatgpt/training\" data-then=\"reload\"><label><input type=\"checkbox\" "
+              f"name=\"training_off\" value=\"yes\"{' checked' if payment['training_off'] else ''}> "
+              f"{view.t('app.chatgpt.training_off')}</label><button type=\"submit\">{view.t('app.chatgpt.save')}</button>"
+              "<p class=\"message\" role=\"status\"></p></form></div>"
+              f"<p class=\"hint\">{view.t('app.chatgpt.training_why')}</p>")
+    return f"<section class=\"card\"><h2>{view.t('app.chatgpt.title')}</h2>{said}{check}{notice}</section>"
+
+
+def _model_block(view, chosen, payment="keys"):
     """The model that writes the summary (amendment 1): one choice for each
     model of the list, with what one summary costs and whether it was tested
     in the application."""
     choices = []
     for model in providers.MODELS.values():
+        if payment != "keys" and model.provider is not providers.OPENAI:
+            continue
         checked = " checked" if model.id == chosen else ""
         marks = [model.provider.label]
         if model.id == providers.DEFAULT_MODEL:
             marks.append(view.say("app.model.recommended"))
-        if not model.tested:
+        if payment == "keys" and not model.tested:
             marks.append(view.say("app.model.untested"))
+        cost = (view.t("app.model.cost", cost=view.money(providers.shown_cost(model.id))) if payment == "keys"
+                else view.t("app.model.quota"))
         choices.append(f"<label class=\"choice\"><input type=\"radio\" name=\"model\" value=\"{e(model.id)}\"{checked}> "
-                       f"{e(model.label)} — {e(' · '.join(marks))} <small>"
-                       f"{view.t('app.model.cost', cost=view.money(providers.shown_cost(model.id)))}</small></label>")
+                       f"{e(model.label)} — {e(' · '.join(marks))} <small>{cost}</small></label>")
     return (f"<section class=\"card\"><h2>{view.t('app.model.title')}</h2>"
             f"<form data-api=\"/api/summary-model\" data-then=\"reload\">{''.join(choices)}"
             f"<button type=\"submit\">{view.t('app.model.save')}</button><p class=\"message\" role=\"status\"></p>"
-            f"</form><p class=\"hint\">{view.t('app.model.hint')}</p></section>")
+            f"</form><p class=\"hint\">{view.t('app.model.hint' if payment == 'keys' else 'app.model.hint_quota')}</p>"
+            "</section>")
 
 
 KEY_HINTS = {"gemini": "app.key.hint.gemini", "openai": "app.key.hint.openai", "anthropic": "app.key.hint.anthropic"}
@@ -511,21 +563,30 @@ def _key_block(view, provider, length):
             + "</div>")
 
 
-def settings_page(view, key_lengths, company, template_info=None, template_problem="", chosen_model=None):
+def settings_page(view, key_lengths, company, template_info=None, template_problem="", chosen_model=None,
+                  payment=None):
     """`key_lengths` is each provider's saved key length (0 for none), by
     provider name; a number alone is Gemini's (as before amendment 1)."""
     if not isinstance(key_lengths, dict):
         key_lengths = {"gemini": key_lengths}
     template = _template_block(view, template_info, template_problem)
     kept = template_info is not None or bool(template_problem)
-    keys = "".join(_key_block(view, providers.PROVIDERS[name], key_lengths.get(name, 0))
-                   for name in ("gemini", "openai", "anthropic"))
+    payment = payment or {"chosen": "keys"}
+    way = payment["chosen"]
+    blocks = {name: _key_block(view, providers.PROVIDERS[name], key_lengths.get(name, 0))
+              for name in ("gemini", "openai", "anthropic")}
+    needed = {"keys": ("gemini", "openai", "anthropic"), "combined": ("gemini",), "chatgpt": ()}[way]
+    spare = "".join(block for name, block in blocks.items() if name not in needed)
+    keys = "".join(blocks[name] for name in needed) + (
+        f"<details><summary>{view.t('app.key.spare')}</summary><p class=\"hint\">{view.t('app.key.spare_hint')}</p>"
+        f"{spare}</details>" if spare else "")
     body = (f"<h1>{view.t('app.settings.title')}</h1>"
             + f"<p class=\"hint\">{view.t('app.version', version=__version__)}</p>"
             + _language_block(view) + _company_block(view, company)
-            + _model_block(view, chosen_model or providers.DEFAULT_MODEL)
+            + _payment_block(view, way) + (_chatgpt_block(view, payment) if way != "keys" else "")
+            + _model_block(view, chosen_model or providers.DEFAULT_MODEL, way)
             + f"<section class=\"card\"><h2>{view.t('app.key.title')}</h2>"
-            f"<p class=\"hint\">{view.t('app.key.intro')}</p>{keys}"
+            f"<p class=\"hint\">{view.t(KEYS_INTRO[way])}</p>{keys}"
             + f"</section><section class=\"card\"><h2>{view.t('app.template.title')}</h2>"
             f"{template}<p class=\"hint\">{view.t('app.template.hint')} "
             f"<a href=\"/{e(EXAMPLE_NAME)}\" download>{view.t('app.template.example')}</a>"

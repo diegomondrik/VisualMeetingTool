@@ -40,8 +40,8 @@ TEXTS = {
     "credentials.refused": "the Windows Credential Manager refused to save the key (error {code})",
     "credentials.cannot_delete": "the Windows Credential Manager could not delete the key (error {code})",
     "gemini.no_text": "the AI service's answer has no text ({kind})",
-    "gemini.unfinished": "Gemini's answer did not finish normally (finishReason {finish})",
-    "gemini.blocks": "Gemini's answer does not hold one block per frame {first}-{last}: missing {missing}, repeated "
+    "gemini.unfinished": "the AI's answer did not finish normally (finishReason {finish})",
+    "gemini.blocks": "the AI's answer does not hold one block per frame {first}-{last}: missing {missing}, repeated "
                      "{repeated}, not sent {extra}",
     "gemini.reason.not_json": "the answer is not JSON",
     "gemini.reason.no_answer": "no answer ({kind})",
@@ -116,9 +116,9 @@ TEXTS = {
     "qa.where.question": "question {number}",
     "qa.where.knowledge": "the knowledge '{group}'",
     "qa.where.seen": "what was seen on screen",
-    "qa.unfinished": "Gemini's {what} did not finish normally (finishReason {finish})",
-    "qa.not_json": "Gemini's {what} is not JSON",
-    "qa.not_object": "Gemini's {what} is not a JSON object",
+    "qa.unfinished": "{what}: the AI's answer did not finish normally (finishReason {finish})",
+    "qa.not_json": "{what}: the AI's answer is not JSON",
+    "qa.not_object": "{what}: the AI's answer is not a JSON object",
     "qa.not_text": "{where}: '{key}' is not text",
     "qa.mentions_frame": "{where} mentions a frame",
     "qa.invented_date": "{where} writes a date the transcript does not say ({dates})",
@@ -239,8 +239,8 @@ TEXTS = {
     # ── The application (meetingtool.app): its screens ──────────────────────
     "app.nav.projects": "Projects",
     "app.nav.settings": "Settings",
-    "app.footer": "This page is served by your own machine: nothing you see leaves it, except what is sent when "
-                  "processing to Gemini and to the provider of the model that writes the summary.",
+    "app.footer": "Your own computer serves this page: nothing you see leaves it, except what is sent, when "
+                  "processing, to the AI chosen in Settings.",
     "app.detail": "Detail: {detail}",
     "app.day": "{month}/{day}/{year}",
     "app.error.cannot_show": "Cannot be shown",
@@ -357,14 +357,14 @@ TEXTS = {
     "app.company.use_logo": "Use this logo",
     "app.company.remove_logo": "Remove the logo",
     "app.key.title": "Keys",
-    "app.key.intro": "Each provider has its own key, kept in the Windows Credential Manager. Gemini's is always needed "
+    "app.key.intro.keys": "Each provider has its own key, kept in the Windows Credential Manager. Gemini's is always needed "
                      "(it reads the frames); OpenAI's or Anthropic's only if one of their models writes the summary.",
     "app.key.of": "{provider} key",
     "app.key.saved": "A key is saved ({length} characters). It is never shown.",
     "app.key.none": "No key is saved.",
     "app.key.hint.gemini": "It must belong to a Google Cloud project with billing enabled: on the free tier Google may "
                            "use what is sent to it, and meetings are client data.",
-    "app.key.hint.openai": "An OpenAI API key (platform.openai.com), paid by use: a ChatGPT subscription does not do. "
+    "app.key.hint.openai": "An OpenAI API key (platform.openai.com), paid by use, apart from any ChatGPT subscription. "
                            "According to OpenAI, what reaches its API is not used for training.",
     "app.key.hint.anthropic": "An Anthropic API key (platform.claude.com), paid by use: a Claude subscription does not "
                               "do.",
@@ -543,4 +543,70 @@ TEXTS = {
     "js.discard": "Discard what was kept",
     "js.discard_confirm": "Discard what was kept? Processing this meeting again would pay it again.",
     "js.discarded": "Discarded.",
+    # WI-3.0.0-2: how the AI is paid, and the person's ChatGPT subscription.
+    "chatgpt.unavailable": "Codex did not answer or refused the request[[: {reason}]]",
+    "chatgpt.quota": "your ChatGPT plan's quota ran out",
+    "chatgpt.not_ready.missing": "OpenAI's Codex application was not found on this computer.",
+    "chatgpt.not_ready.old": "The version of Codex installed does not work for this: update it.",
+    "chatgpt.not_ready.signed_out": "Codex is installed, but not signed in.",
+    "chatgpt.not_ready.key": "Codex is using a paid key, not your subscription: sign out and sign in with ChatGPT.",
+    "app.payment.title": "How the AI is paid",
+    "app.payment.combined": "Google + my ChatGPT",
+    "app.payment.combined.what": (
+        "Your Google key reads the images and writes the question register. Your ChatGPT subscription writes "
+        "the summary."),
+    "app.payment.combined.cost": "You pay only for Google. The summary uses your plan's quota.",
+    "app.payment.keys": "Keys only",
+    "app.payment.keys.what": "Each step is paid by use with your keys.",
+    "app.payment.keys.cost": "For people without ChatGPT.",
+    "app.payment.chatgpt": "ChatGPT only",
+    "app.payment.chatgpt.what": (
+        "Your subscription does everything: it reads the images and writes the summary or the register."),
+    "app.payment.chatgpt.cost": (
+        "Nothing is paid apart, but it uses more quota and takes longer: a meeting with many images can take "
+        "over half an hour."),
+    "app.payment.save": "Save",
+    "app.settings.unknown_payment": "there is no way of paying {value!r}",
+    "app.chatgpt.title": "Your ChatGPT subscription",
+    "app.chatgpt.ready": "Ready to use",
+    "app.chatgpt.ready_detail": "Codex {version} · signed in",
+    "app.chatgpt.not_ready": "Not ready yet",
+    "app.chatgpt.step1": "Install OpenAI's Codex application, or update it.",
+    "app.chatgpt.step2": "Open it and sign in with your ChatGPT account.",
+    "app.chatgpt.step3": "Come back here and press Check.",
+    "app.chatgpt.check": "Check",
+    "app.chatgpt.training_title": "Before using it with clients' meetings",
+    "app.chatgpt.training": (
+        "On the Free, Plus and Pro plans, OpenAI may use what it is sent to train its models, unless you turn"
+        " it off in ChatGPT: Settings → Data controls → “Improve the model for everyone”."),
+    "app.chatgpt.training_off": "I turned it off, or my plan is a company's",
+    "app.chatgpt.save": "Save",
+    "app.chatgpt.training_why": (
+        "The application cannot see that setting: that is why it asks. Without this confirmation it sends no "
+        "meeting through the subscription."),
+    "app.model.quota": "uses your quota",
+    "app.model.hint_quota": "With “Keys only”, Claude's and Google's appear too, with their cost.",
+    "app.key.intro.combined": (
+        "Keys are kept in the Windows Credential Manager. The way of paying chosen needs Gemini's."),
+    "app.key.intro.chatgpt": "The way of paying chosen needs no key.",
+    "app.key.spare": "Other keys, not needed with what you chose",
+    "app.key.spare_hint": (
+        "OpenAI's lets you finish a summary if your ChatGPT quota runs out, only if you ask for it."),
+    "app.request.training": (
+        "confirm in Settings that OpenAI does not train on what you send through your ChatGPT subscription"),
+    "app.run.not_paused": "that meeting is not paused",
+    "app.run.stopped": "you left it for later when the ChatGPT quota ran out",
+    "app.run.key_over_ceiling": (
+        "with your key it could cost up to US${worst:.2f}, and with US${spent:.2f} already spent it would go "
+        "over the ceiling of US${ceiling:.2f}"),
+    "js.state.paused": "paused",
+    "js.with_chatgpt": "with your ChatGPT",
+    "js.pause.title": "Your ChatGPT quota ran out.",
+    "js.pause.failed": "Your ChatGPT could not go on: {error}.",
+    "js.pause.until": "OpenAI says it is back: {until}.",
+    "js.pause.kept": "What is already done is kept and is not paid again.",
+    "js.pause.again": "Go on",
+    "js.pause.key": "Finish with my OpenAI key (about {cost})",
+    "js.pause.stop": "Leave it for later",
+    "js.pause.never": "The application never goes to a paid key by itself: only if you press the key's button.",
 }

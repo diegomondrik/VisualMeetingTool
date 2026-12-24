@@ -87,8 +87,14 @@ def summary_model(data_dir):
     chosen in Settings, or providers.DEFAULT_MODEL if none was chosen or the
     record names a model that is not on the list."""
     from meetingtool.summary import providers
-    chosen = _read(data_dir).get("summary_model")
-    return chosen if isinstance(chosen, str) and chosen in providers.MODELS else providers.DEFAULT_MODEL
+    settings = _read(data_dir)
+    chosen = settings.get("summary_model")
+    chosen = providers.SUCCESSORS.get(chosen, chosen) if isinstance(chosen, str) else None
+    if chosen not in providers.MODELS:
+        return providers.DEFAULT_MODEL
+    if payment(data_dir) != "keys" and providers.MODELS[chosen].provider is not providers.OPENAI:
+        return providers.DEFAULT_MODEL  # the subscription only writes with OpenAI's
+    return chosen
 
 
 def set_summary_model(data_dir, model_id):
@@ -96,6 +102,34 @@ def set_summary_model(data_dir, model_id):
     if not isinstance(model_id, str) or model_id not in providers.MODELS:
         raise SettingsError("app.settings.unknown_model", value=str(model_id)[:80])
     _change(data_dir, lambda settings: settings.update(summary_model=model_id))
+
+
+# How the AI is paid (WI-3.0.0-2): Google's key for the frames and the register and the person's ChatGPT for the
+# summary; keys alone, as before; or ChatGPT alone.
+PAYMENTS = ("combined", "keys", "chatgpt")
+
+
+def payment(data_dir):
+    """The way chosen in Settings; keys alone, as always, until one is."""
+    chosen = _read(data_dir).get("payment")
+    return chosen if isinstance(chosen, str) and chosen in PAYMENTS else "keys"
+
+
+def set_payment(data_dir, value):
+    if not isinstance(value, str) or value not in PAYMENTS:
+        raise SettingsError("app.settings.unknown_payment", value=str(value)[:40])
+    _change(data_dir, lambda settings: settings.update(payment=value))
+
+
+def training_off(data_dir):
+    """True if the person said that OpenAI does not train on what their
+    account sends (a personal plan does unless it is turned off, and no
+    program can see it)."""
+    return _read(data_dir).get("chatgpt_training_off") is True
+
+
+def set_training_off(data_dir, value):
+    _change(data_dir, lambda settings: settings.update(chatgpt_training_off=value == "yes"))
 
 
 def logo_path(data_dir):

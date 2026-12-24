@@ -112,11 +112,15 @@ class Model:
 
 MODELS = {model.id: model for model in (
     Model("gpt-6.1-sol", "GPT-6.1 Sol", OPENAI, ((ALWAYS, 2.00, 10.00),), True),
-    Model("claude-opus-5-5", "Claude Opus 5.5", ANTHROPIC, ((ALWAYS, 4.00, 20.00),), False),
-    Model("claude-sonnet-5-5", "Claude Sonnet 5.5", ANTHROPIC, ((ALWAYS, 2.00, 10.00),), False),
+    # Two real meetings, two blind judges (WI-3.0.0-2): 6.2 did not beat 6.1, which stays the default.
+    Model("gpt-6.2-sol", "GPT-6.2 Sol", OPENAI, ((ALWAYS, 2.00, 10.00),), False),
+    Model("claude-opus-5-6", "Claude Opus 5.6", ANTHROPIC, ((ALWAYS, 4.00, 20.00),), False),
+    Model("claude-sonnet-5-6", "Claude Sonnet 5.6", ANTHROPIC, ((ALWAYS, 2.00, 10.00),), False),
     Model(gemini.MODEL, "Gemini Flash", GEMINI, gemini.PRICES, True),
 )}
 DEFAULT_MODEL = "gpt-6.1-sol"
+# A model chosen in an earlier version and replaced by its next one, at the same price.
+SUCCESSORS = {"claude-opus-5-5": "claude-opus-5-6", "claude-sonnet-5-5": "claude-sonnet-5-6"}
 
 # What a summary request of a meeting like the test one weighs, to show its cost in Settings: 47,000 tokens in
 # and 15,000 out (the 2026-11-15 rounds). The ceiling's minimum reserves more: two attempts at the whole output
@@ -125,7 +129,7 @@ SHOWN_INPUT_TOKENS = 47000
 SHOWN_OUTPUT_TOKENS = 15000
 REFERENCE_INPUT_TOKENS = 60000
 REFERENCE_FRAMES = 70
-CEILING_FLOOR = 1.00
+CEILING_FLOOR = 1.50  # the owner's ceiling of one meeting (3.0.0 proposal, P10)
 CEILING_TOP = 5.00
 
 
@@ -157,7 +161,7 @@ def needed_ceiling(model_id, max_output_tokens, with_frames=True, day=None):
 
 def minimum_ceiling(model_id, max_output_tokens, with_frames=True, day=None):
     """A run's ceiling by default: needed_ceiling, never under CEILING_FLOOR
-    (the US$1.00 a run always had)."""
+    (the owner's US$1.50 a meeting)."""
     return max(CEILING_FLOOR, needed_ceiling(model_id, max_output_tokens, with_frames, day))
 
 

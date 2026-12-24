@@ -24,6 +24,7 @@ paid nothing leaves nothing. One run at a time.
 """
 
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -35,6 +36,7 @@ from pathlib import Path
 
 from meetingtool import disk, texts
 from meetingtool.app import company, library
+from meetingtool.channels import chatgpt
 from meetingtool.frames import transcript as transcript_module
 from meetingtool.projects import store
 from meetingtool.reading import gemini
@@ -44,7 +46,7 @@ FORMATS = ("summary", "qa")
 # The ceiling of one meeting, every stage together (INGOL D-186): it must cover each paid request and
 # its retry at their worst, or a long meeting stops before a retry of its reading (the first real run:
 # 70 frames reserve about US$0.26, twice is over US$0.50). What is usually paid is far less.
-DEFAULT_MAX_COST_USD = 1.00
+DEFAULT_MAX_COST_USD = providers.CEILING_FLOOR
 TRANSCRIPT_SUFFIXES = (".docx", ".txt")
 NOTES_SUFFIXES = TRANSCRIPT_SUFFIXES  # a participant's notes (WI-2.0.0), read as a transcript is
 NOTES_BY_LIMIT = 80
@@ -54,6 +56,10 @@ KEPT_RECORD = "kept.json"
 STAGE_KEYS = {"frames": "app.stage.frames", "reading": "app.stage.reading", "summary": "app.stage.summary",
               "qa": "app.stage.qa", "report": "app.stage.report", "preparing": "app.stage.preparing",
               "saving": "app.stage.saving"}
+
+
+# A run going on, or waiting for the person: no other one starts.
+ACTIVE = ("running", "paused")
 
 
 class JobError(texts.Failure):
@@ -67,10 +73,11 @@ def label(name, language):
 class Stage:
     def __init__(self, name):
         self.name = name
-        self.state = "pending"  # pending, running, done, skipped, failed
+        self.state = "pending"  # pending, running, paused, done, skipped, failed
         self.seconds = 0.0  # set when the stage ends
         self.started = None  # time.monotonic() when it began, for the seconds of a stage still running
         self.cost_usd = 0.0
+        self.subscription = False  # done with the person's ChatGPT: no cost to show
 
     def as_dict(self, language=texts.DEFAULT_LANGUAGE):
         # While it runs, the time since it began (the page showed 0 s until the stage ended, WI24);
@@ -78,20 +85,25 @@ class Stage:
         running = self.state == "running" and self.started is not None
         seconds = time.monotonic() - self.started if running else self.seconds
         return {"name": self.name, "label": label(self.name, language), "state": self.state,
-                "seconds": round(seconds, 1), "cost_usd": round(self.cost_usd, 4)}
+                "seconds": round(seconds, 1), "cost_usd": round(self.cost_usd, 4),
+                "subscription": self.subscription}
 
 
 class Job:
     def __init__(self, request):
         self.id = secrets.token_hex(8)
         self.request = request
-        self.state = "running"  # running, done, failed
+        self.state = "running"  # running, paused, done, failed
         self.stages = [Stage(name) for name in ("frames", "reading", request["format"], "report")]
         self.counters = gemini.new_counters()
         self.error = ""  # the message of what failed: a texts.Message, or text
         self.failed_stage = ""
         self.meeting_id = ""
         self.run_id = ""
+        self.pause = None  # while the subscription cannot go on (see Runner._wait)
+        self.decision = None  # what the person chose then: again, key, stop
+        self.decided = threading.Event()
+        self.summary_cost = lambda: 0.0  # the most one attempt at its summary can cost, once its frames are read
         self.kept = None  # after a failure that kept what was paid: {"run", "paid_usd"}
         self.started = time.monotonic()
         self.seconds = 0.0
@@ -99,14 +111,22 @@ class Job:
     def as_dict(self, language=texts.DEFAULT_LANGUAGE):
         """The job as the page reads it, in the application's language: what
         failed is said in it, and what came from outside comes as `detail`."""
-        seconds = self.seconds if self.state != "running" else time.monotonic() - self.started
+        seconds = self.seconds if self.state not in ACTIVE else time.monotonic() - self.started
         error, detail = texts.said(self.error, language)
         return {"id": self.id, "state": self.state, "project": self.request["project"],
                 "title": self.request["title"], "stages": [stage.as_dict(language) for stage in self.stages],
                 "spent_usd": round(self.counters["spent"], 4), "max_cost_usd": self.request["max_cost"],
                 "seconds": round(seconds, 1), "error": error, "detail": detail,
                 "failed_stage": label(self.failed_stage, language), "failed_stage_name": self.failed_stage,
-                "meeting": self.meeting_id, "kept": self.kept}
+                "meeting": self.meeting_id, "kept": self.kept, "pause": self._pause_as_dict(language)}
+
+    def _pause_as_dict(self, language):
+        pause = self.pause
+        if pause is None:
+            return None
+        said, detail = texts.said(pause["message"], language)
+        return {"until": pause["until"], "quota": pause["quota"], "error": said.rstrip("."), "detail": detail,
+                "cost_usd": pause["cost_usd"]}
 
 
 def _date(value):
@@ -174,7 +194,11 @@ def check_request(data, data_dir, uploads, meeting_types, languages):
     # The summary's model is the one chosen in Settings when the run is asked for (amendment 1); the register is
     # always Gemini's. A summary's ceiling must fit two attempts at that model's worst case and the frames.
     model = company.summary_model(data_dir) if kind == "summary" else gemini.MODEL
-    needed = providers.needed_ceiling(model, writer_max_output_tokens()) if kind == "summary" else 0.0
+    payment = company.payment(data_dir)
+    if uses_chatgpt(payment, kind) and not company.training_off(data_dir):
+        raise JobError("app.request.training")
+    needed = (providers.needed_ceiling(model, writer_max_output_tokens())
+              if kind == "summary" and payment == "keys" else 0.0)
     if needed > providers.CEILING_TOP:
         raise JobError("app.request.ceiling_out_of_reach", needed=needed, top=providers.CEILING_TOP)
     max_cost = data.get("max_cost", default_ceiling(data_dir) if kind == "summary" else DEFAULT_MAX_COST_USD)
@@ -186,7 +210,14 @@ def check_request(data, data_dir, uploads, meeting_types, languages):
             "title": title, "date": date,
             "meeting_type": meeting_type or None, "language": language or None, "format": kind,
             "transcript": transcript, "recording": recording, "notes": notes,
-            "notes_by": notes_by if notes is not None else "", "max_cost": float(max_cost), "model": model}
+            "notes_by": notes_by if notes is not None else "", "max_cost": float(max_cost), "model": model,
+            "payment": payment}
+
+
+def uses_chatgpt(payment, kind):
+    """True if that way of paying does something of a run with ChatGPT: with
+    the combined one, only the summary."""
+    return payment == "chatgpt" or (payment == "combined" and kind == "summary")
 
 
 def writer_max_output_tokens():
@@ -195,7 +226,7 @@ def writer_max_output_tokens():
 
 
 def default_ceiling(data_dir):
-    """The ceiling a new meeting starts with: the larger of US$1.00 and what
+    """The ceiling a new meeting starts with: the larger of US$1.50 and what
     the chosen model needs (amendment 1)."""
     return providers.minimum_ceiling(company.summary_model(data_dir), writer_max_output_tokens())
 
@@ -379,6 +410,7 @@ def clear_leftovers(data_dir):
     folders of every project that hold nothing paid (one that does is kept,
     as a failed run's), and the uploads no run took. Called at start, while
     this session holds the data folder's lock."""
+    chatgpt.clear_leftovers()
     data_dir = Path(data_dir)
     with store.data_lock(data_dir):
         _settle_cut_saves(data_dir)
@@ -407,13 +439,14 @@ class Runner:
     this session, to be asked how it goes."""
 
     def __init__(self, data_dir, read_key, endpoint=gemini.ENDPOINT, sleep=time.sleep, retry_delays=None,
-                 endpoints=None):
+                 endpoints=None, codex=None):
         self.data_dir = Path(data_dir)
         # read_key() is Gemini's key, the credential functions' default; read_key(name) another provider's.
         self.read_key = read_key
         self.endpoint = endpoint
         # The other providers' addresses for the summary (the tests' fake servers); by default their own.
         self.endpoints = endpoints or {}
+        self.codex = codex or chatgpt.Codex()
         self.sleep = sleep
         self.retry_delays = gemini.RETRY_DELAYS if retry_delays is None else retry_delays
         self.jobs = {}
@@ -424,7 +457,7 @@ class Runner:
 
     def running(self):
         with self.lock:
-            return next((job for job in self.jobs.values() if job.state == "running"), None)
+            return next((job for job in self.jobs.values() if job.state in ACTIVE), None)
 
     def discard(self, project_id, run):
         """Discard a kept run, never while a run is going on: it may be
@@ -432,7 +465,7 @@ class Runner:
         so a run cannot start between the check and the removal (WI20's
         review, P3-2)."""
         with self.lock:
-            if any(job.state == "running" for job in self.jobs.values()):
+            if any(job.state in ACTIVE for job in self.jobs.values()):
                 raise JobError("app.run.busy")
             discard_kept(self.data_dir, project_id, run)
 
@@ -444,18 +477,30 @@ class Runner:
         saved right now is saved whole first."""
         with self.saving:
             self.closed = True
+        with self.lock:
+            for job in self.jobs.values():
+                if job.state == "paused":
+                    job.decision, job.pause, job.state = "closed", None, "running"
+                    job.decided.set()
+        self.codex.stop()
 
     def start(self, request, wait=False):
-        key = self.read_key()
-        if not key:
-            raise JobError("app.run.no_key")
-        # The summary's provider's key too, before anything is spent (amendment 1); Gemini's is the one above.
-        provider = providers.MODELS[request.get("model", gemini.MODEL)].provider
-        summary_key = key if provider is providers.GEMINI else self.read_key(provider.key_name)
-        if not summary_key:
-            raise JobError("app.run.no_key_for", provider=provider.label)
+        payment = request.get("payment", "keys")
+        key = summary_key = ""
+        if payment != "chatgpt":
+            key = self.read_key()
+            if not key:
+                raise JobError("app.run.no_key")
+        if uses_chatgpt(payment, request["format"]):
+            self.codex.check()  # before anything is spent
+        elif request["format"] == "summary":
+            # The summary's provider's key too, before anything is spent (amendment 1); Gemini's is the one above.
+            provider = providers.MODELS[request.get("model", gemini.MODEL)].provider
+            summary_key = key if provider is providers.GEMINI else self.read_key(provider.key_name)
+            if not summary_key:
+                raise JobError("app.run.no_key_for", provider=provider.label)
         with self.lock:
-            if any(job.state == "running" for job in self.jobs.values()):
+            if any(job.state in ACTIVE for job in self.jobs.values()):
                 raise JobError("app.run.busy")
             job = Job(request)
             self.jobs[job.id] = job
@@ -482,6 +527,66 @@ class Runner:
         stage.state = "done"
         return value
 
+    def decide(self, job_id, choice):
+        """What the person chose for a run waiting because the plan's quota
+        ran out or Codex failed: try again, finish the summary with their OpenAI key (only
+        here is a key used in the subscription's place), or stop."""
+        with self.lock:
+            job = self.jobs.get(job_id) if isinstance(job_id, str) else None
+            if job is None or job.state != "paused" or choice not in ("again", "key", "stop"):
+                raise JobError("app.run.not_paused")
+            if choice == "key":
+                if not self.offers_key(job):
+                    raise JobError("app.run.no_key_for", provider=providers.OPENAI.label)
+                worst = job.pause["worst_usd"]
+                if job.counters["spent"] + worst > job.request["max_cost"]:
+                    raise JobError("app.run.key_over_ceiling", worst=worst, spent=float(job.counters["spent"]),
+                                   ceiling=job.request["max_cost"])
+            if choice == "again" and not company.training_off(self.data_dir):
+                raise JobError("app.request.training")
+            job.decision, job.pause, job.state = choice, None, "running"
+            job.decided.set()
+
+    def offers_key(self, job):
+        """True if a paused run could go on with the person's OpenAI key: only
+        the summary, and only with one saved (now, not when it paused)."""
+        return bool(job.pause and job.pause["summary"] and self.read_key(providers.OPENAI.key_name))
+
+    def _paid_stage(self, job, name, model, call):
+        """A stage that may be done with the person's ChatGPT (`model` is the
+        one it uses there, None for keys): call(channel). If it
+        cannot go on, the run waits; it never goes on to a paid key by itself."""
+        channel = self.codex.channel(model) if model else None
+        stage = next(s for s in job.stages if s.name == name)
+        while True:
+            stage.subscription = channel is not None
+            try:
+                return self._stage(job, name, functools.partial(call, channel))
+            except chatgpt.Interrupted as error:
+                if channel is None:
+                    raise
+                self._wait(job, stage, error)
+            if job.decision == "closed":
+                stage.state, job.failed_stage = "failed", name
+                raise JobError("app.run.closed")
+            if job.decision == "stop":
+                stage.state, job.failed_stage = "failed", name
+                raise JobError("app.run.stopped")
+            if job.decision == "key":
+                channel = None
+
+    def _wait(self, job, stage, error):
+        with self.lock:
+            if self.closed:
+                raise JobError("app.run.closed")
+            job.decided.clear()
+            stage.state, job.failed_stage = "paused", ""
+            job.pause = {"until": error.until, "quota": isinstance(error, chatgpt.QuotaExhausted),
+                         "message": error.message, "summary": stage.name == "summary", "cost_usd": round(providers.shown_cost(job.request["model"]), 4),
+                         "worst_usd": job.summary_cost() if stage.name == "summary" else 0.0}
+            job.state = "paused"
+        job.decided.wait()
+
     def _run(self, job, key, summary_key=None):
         # Imported here: the frames need av and numpy, the report python-docx.
         from meetingtool.frames.extract import extract_frames
@@ -489,6 +594,8 @@ class Runner:
         from meetingtool.summary import writer
 
         request = job.request
+        payment = request.get("payment", "keys")
+        reader = chatgpt.READER_MODEL if payment == "chatgpt" else None
         project_dir = self.data_dir / request["project"]
         work = final = None
         folder_name = ""
@@ -537,10 +644,24 @@ class Runner:
             else:
                 job.stages[0].state = "skipped"
                 extracted = None
+            def summary_cost(readings):
+                """What the summary will need, with the frames read as `readings`."""
+                read = "\n\n".join(readings.values())
+                try:
+                    return writer.worst_cost(
+                        request["model"], transcript, read, request["language"], notes, title=request["title"],
+                        date=request["date"], meeting_type=request["meeting_type"], notes_author=request["notes_by"],
+                        knowledge=store.knowledge_context(self.data_dir, request["project"]))
+                except (texts.Failure, OSError):
+                    return float("inf")  # the summary will say what is wrong; nothing more is spent before
+
             if request["format"] == "summary":
-                self._stage(job, "reading", lambda: gemini.read_frames(
+                self._paid_stage(job, "reading", reader, lambda channel: gemini.read_frames(
                     work, key, endpoint=self.endpoint, retry_delays=self.retry_delays, sleep=self.sleep,
-                    max_cost_usd=request["max_cost"], counters=job.counters))
+                    max_cost_usd=request["max_cost"], counters=job.counters, channel=channel,
+                    reserve=summary_cost if payment == "keys" else None))
+                job.summary_cost = lambda: summary_cost(
+                    {"": (work / gemini.OUTPUT_NAME).read_text(encoding="utf-8")})
             else:
                 job.stages[1].state = "skipped"
             later = {}
@@ -550,25 +671,34 @@ class Runner:
                 return {"id": ""}
 
             if request["format"] == "qa":
-                write, write_key, chosen = qa.write_register, key, {"endpoint": self.endpoint}
+                write, chosen, asked = qa.write_register, {"endpoint": self.endpoint}, reader
             else:  # the model chosen in Settings, with its provider's key and address (amendment 1)
                 model_id = request.get("model", gemini.MODEL)
                 provider = providers.MODELS[model_id].provider
-                write, write_key = writer.write_summary, summary_key or key
+                write, asked = writer.write_summary, model_id if uses_chatgpt(payment, "summary") else None
                 chosen = {"model": model_id, "endpoint": self.endpoint if provider is providers.GEMINI
                           else self.endpoints.get(provider.name)}
-            written = self._stage(job, request["format"], lambda: write(
-                work, transcript, write_key, data_dir=self.data_dir, project=request["project"],
+
+            def write_key(channel):
+                if channel is not None:
+                    return ""
+                if request["format"] == "summary" and asked:  # the quota ran out and the person chose their key
+                    return self.read_key(providers.OPENAI.key_name) or ""
+                return summary_key or key
+
+            written = self._paid_stage(job, request["format"], asked, lambda channel: write(
+                work, transcript, write_key(channel), data_dir=self.data_dir, project=request["project"],
                 title=request["title"], date=request["date"], meeting_type=request["meeting_type"],
                 language=request["language"], max_cost_usd=request["max_cost"], retry_delays=self.retry_delays,
-                sleep=self.sleep, counters=job.counters, add_meeting=record_later, **chosen,
+                sleep=self.sleep, counters=job.counters, add_meeting=record_later, channel=channel, **chosen,
                 **({"notes": notes, "notes_author": request["notes_by"]} if notes is not None else {})))
             report = self._stage(job, "report", lambda: document.build_report(
                 work, title=request["title"], date=request["date"], project_name=request["project_name"],
                 client=request["client"], meeting_type=request["meeting_type"], data_dir=self.data_dir))
             phase = "saving"
             run = {"format": request["format"], "language": written.language,
-                   "meeting_type": request["meeting_type"] or "", "max_cost_usd": request["max_cost"],
+                   "meeting_type": request["meeting_type"] or "", "payment": payment,
+                   "max_cost_usd": request["max_cost"],
                    "cost_usd": round(job.counters["spent"], 4), "seconds": round(time.monotonic() - job.started, 1),
                    # what earlier attempts that failed paid for this meeting (WI20's review, P3-5)
                    "paid_before_usd": round(paid_before, 4),

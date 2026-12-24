@@ -177,6 +177,7 @@ def failure_classes():
 
 # A raise of an error that is not the program's, and why it says no entry.
 OUTSIDE_RAISES = {
+    ("meetingtool/reading/gemini.py", "channel.unavailable"): "it makes a chatgpt.Unavailable, checked where it is made",
     ("meetingtool/frames/similarity.py", "ValueError"): "a programming error: two images of different sizes",
     ("meetingtool/summary/qa.py", "ValueError"): "caught on the next line and said as meeting.bad_date",
     ("meetingtool/report/__main__.py", "argparse.ArgumentTypeError"): "the terminal's argument parser says it",
@@ -199,7 +200,9 @@ SCRIPT_TECHNICAL = {
     "/api/upload?kind=notes&name=",  # WI-2.0.0: a participant's notes
     "table", "list", "tr", "th", "stage ", "pending", "skipped", "", " s", "done", "p", "a", "button", "/m/",
     "failed", "hint detail", "/new", "job", "/api/jobs/", "running", "/api/running", "DOMContentLoaded", " — ",
-    "hint kept", "span", "message", "role", "status", "/api/kept/discard",  # WI20: what a failed run kept
+    "hint kept", "span", "message", "role", "status", "checkbox", "paused", "again", "key", "stop", "div", "b", "notice", "actions", "hint", "secondary",
+    " ", "/api/job/decide",  # WI-3.0.0-2: a run waiting for the plan's quota
+    "/api/kept/discard",  # WI20: what a failed run kept
 }
 
 

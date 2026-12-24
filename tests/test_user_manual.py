@@ -144,8 +144,8 @@ class ItIsTrueTest(unittest.TestCase):
             self.assertEqual(text, catalogue[key], key)
 
     def test_the_numbers_it_gives_are_the_code_s(self):
-        self.assertEqual(f"US${jobs.DEFAULT_MAX_COST_USD:.2f}", "US$1.00")
-        self.assertIn("US$1.00", VISIBLE)
+        self.assertEqual(f"US${jobs.DEFAULT_MAX_COST_USD:.2f}", "US$1.50")
+        self.assertIn("US$1.50", VISIBLE)
         limits = server.UPLOAD_LIMITS
         self.assertIn(f"Up to {limits['transcript'] // 1_000_000} MB", VISIBLE)
         self.assertIn(f"up to {limits['recording'] // 1_000_000_000} GB", VISIBLE)
@@ -180,7 +180,7 @@ class ItIsTrueTest(unittest.TestCase):
         # The ceiling is an estimate (WI28), and the manual calls it so.
         self.assertIn("not a guarantee", VISIBLE)
         self.assertIn("estimated ceiling", VISIBLE)
-        self.assertEqual(jobs.DEFAULT_MAX_COST_USD, 1.0)
+        self.assertEqual(jobs.DEFAULT_MAX_COST_USD, 1.5)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,73 @@
+schema_version: "1"
+id: 01MAJWW3HFVA6HZ6XDYRAS6ABJ
+objective: >
+  Second work of version 3.0.0 (docs/proposals/3.0.0-revision-focalizada-y-memoria-proposal.md,
+  approved by the owner on 2026-12-23): each person chooses how the AI is
+  paid (Google's key and their ChatGPT, keys alone, or ChatGPT alone), the
+  reading of the frames no longer sends the reader to another frame, and the
+  models are the current ones. The owner approved the screens' sketch on
+  2026-12-23 («apruebo el boceto sumando solo chatgpt como tercera opcion»).
+lane: standard
+affected_surfaces:
+  - "docs/manual/user-manual.html"
+  - "meetingtool/app/company.py"
+  - "meetingtool/app/jobs.py"
+  - "meetingtool/app/pages.py"
+  - "meetingtool/app/server.py"
+  - "meetingtool/app/static/app.js"
+  - "meetingtool/app/static/style.css"
+  - "meetingtool/channels/__init__.py"
+  - "meetingtool/channels/chatgpt.py"
+  - "meetingtool/reading/gemini.py"
+  - "meetingtool/summary/providers.py"
+  - "meetingtool/summary/qa.py"
+  - "meetingtool/summary/writer.py"
+  - "meetingtool/texts/en.py"
+  - "meetingtool/texts/es.py"
+  - "tests/test_app.py"
+  - "tests/test_chatgpt.py"
+  - "tests/test_modelo_app.py"
+  - "tests/test_proveedores.py"
+  - "tests/test_qa.py"
+  - "tests/test_reading.py"
+  - "tests/test_texts.py"
+  - "tests/test_user_manual.py"
+  - "docs/evidence/01MAJWW3HFVA6HZ6XDYRAS6ABJ/**"
+  - ".ingol/work-items/01MAJWW3HFVA6HZ6XDYRAS6ABJ/**"
+acceptance:
+  - id: AC01
+    description: >
+      Settings offers the three ways of paying. With keys alone, the one that
+      holds until another is chosen, Codex is not looked for and every step
+      goes where it went in 2.0.0.
+  - id: AC02
+    description: >
+      A request through ChatGPT carries no key, turns off every feature the
+      installed Codex lists except those that hold the session
+      (chatgpt.NEEDED), keeps no session, and its answer is refused if Codex
+      reports that a tool ran. A Codex that is missing, old, signed out or
+      signed in with a key is refused before anything is sent or paid. Closing
+      the program ends the request going on.
+  - id: AC03
+    description: >
+      No meeting goes through the subscription until the person confirms that
+      OpenAI does not train on what they send.
+  - id: AC04
+    description: >
+      With the plan's quota out, or Codex failing, the run pauses with what was done kept, and
+      a paid key is used only if the person presses its button, within the
+      run's ceiling.
+  - id: AC05
+    description: >
+      A frame whose block only points to another is read again, in the summary
+      and in the register, never with
+      money the summary needs; one that cannot be read again stays as it was.
+  - id: AC06
+    description: >
+      GPT-6.1 Sol stays the default (it won in two real meetings, judged
+      blind); GPT-6.2 Sol and Claude 5.6 are offered, and a Claude 5.5 chosen
+      before becomes its 5.6.
+  - id: AC07
+    description: >
+      The three ways end a whole run with the real Codex and a made-up
+      meeting, and the project's tests pass on the pull request.

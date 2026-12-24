@@ -1,0 +1,34 @@
+schema_version: "1"
+work_item: 01MAJWW3HFVA6HZ6XDYRAS6ABJ
+status: approved
+next_gate: reviews-then-approvals-then-integrate
+owner: "Carlos Diego Mondrik"
+executor: "Claude Code (construction role)"
+branch: "trabajo-2-suscripcion"
+steps:
+  - measure-with-two-real-meetings-outside-the-repository
+  - sketch-approved-by-the-owner
+  - implement
+  - independent-and-security-review
+evaluations:
+  - criterion: AC01
+    method: deterministic
+    control: tests.test_chatgpt.SettingsTest, tests.test_modelo_app and tests.test_app.
+  - criterion: AC02
+    method: deterministic
+    control: tests.test_chatgpt.ChannelTest and StatusTest, with a fake Codex.
+  - criterion: AC03
+    method: deterministic
+    control: tests.test_chatgpt.CombinedTest, the run without the confirmation.
+  - criterion: AC04
+    method: deterministic
+    control: tests.test_chatgpt.CombinedTest, the runs whose quota runs out.
+  - criterion: AC05
+    method: deterministic
+    control: tests.test_chatgpt.PointerTest.
+  - criterion: AC06
+    method: deterministic
+    control: tests.test_proveedores.ModelListTest and tests.test_chatgpt.SettingsTest.
+  - criterion: AC07
+    method: deterministic
+    control: The run recorded in docs/evidence/01MAJWW3HFVA6HZ6XDYRAS6ABJ/measurements.md, and the tests check of the pull request.

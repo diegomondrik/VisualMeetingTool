@@ -735,6 +735,17 @@ def build_prompt(turns, frames_reading, language, meeting_type=None, knowledge="
     return "\n".join(lines)
 
 
+def worst_cost(model, transcript, frames_reading, language=None, notes=None, **about):
+    """The most one attempt at this meeting's summary can cost, with the
+    frames' readings as they are: what write_summary will reserve for it."""
+    turns = read_turns(transcript)
+    language = language or detect_language(" ".join(text for _, _, text in turns))
+    prompt = build_prompt(turns, frames_reading, language, notes=read_notes(notes) if notes else "",
+                          **{name: value for name, value in about.items() if value})
+    return gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / CHARS_PER_TOKEN, MAX_OUTPUT_TOKENS,
+                             providers.model(model).prices)
+
+
 def _heading_positions(text, heading):
     pattern = re.compile(r"^#{1,4}\s*[*_]*\s*(?:\d+[.)]\s*)?" + re.escape(heading) + r"\s*:?\s*[*_]*\s*:?\s*$",
                          re.MULTILINE | re.IGNORECASE)
@@ -952,7 +963,7 @@ def check_summary(answer, headings, language, frame_names=None, praise=True):
 def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
                   meeting_type=None, language=None, recording=None, endpoint=None, model=gemini.MODEL,
                   max_cost_usd=None, retry_delays=gemini.RETRY_DELAYS, sleep=time.sleep, counters=None,
-                  add_meeting=None, notes=None, notes_author=""):
+                  add_meeting=None, notes=None, notes_author="", channel=None):
     """Write the summary as summary.md in frames_dir and, with a project, add
     the meeting to it. `counters` is a spending meter shared with the other
     stages of a run (default: its own); `add_meeting` replaces
@@ -962,7 +973,8 @@ def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, t
     `model` is one of providers.MODELS (amendment 1: the application and the
     command line send the owner's choice, GPT-6.1 Sol by default; here the
     default is still Gemini, as before) and `key` that model's provider's key;
-    `endpoint` that provider's address (by default its own)."""
+    `endpoint` that provider's address (by default its own). With `channel`,
+    the summary is written through it instead, with no key."""
     try:
         spec = providers.model(model)
     except gemini.ReadingError as error:
@@ -1008,7 +1020,7 @@ def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, t
     headings = required_headings(language, meeting_type, notes=bool(notes_text))
     prompt = build_prompt(turns, reading.read_text(encoding="utf-8"), language, meeting_type, knowledge, title or "",
                           date=date or "", notes=notes_text, notes_author=author)
-    provider = spec.provider
+    provider = spec.provider if channel is None else providers.GEMINI  # a channel is asked in Gemini's shape
     payload = provider.payload(model, prompt, MAX_OUTPUT_TOKENS)
     worst = gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / CHARS_PER_TOKEN, MAX_OUTPUT_TOKENS, spec.prices)
     frame_names = {path.name for path in gemini.frame_files(frames_dir)}
@@ -1032,7 +1044,7 @@ def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, t
     text = gemini.call_checked(provider.url(endpoint or provider.endpoint, model), key, payload, check, worst,
                                texts.Message("summary.what"), retry_delays, sleep, counters, max_cost_usd,
                                lambda sent, error: revise(sent, error, provider), keep=frames_dir / gemini.KEPT_DIR,
-                               provider=provider, prices=spec.prices, check_kept=check_kept)
+                               provider=provider, prices=spec.prices, check_kept=check_kept, channel=channel)
     gemini.check_estimate(counters)
     recording_value, text = take_recording_line(text)
     text = mark_praise_and_lists(text, language, selling)

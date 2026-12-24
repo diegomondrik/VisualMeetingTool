@@ -131,7 +131,7 @@ class ChunkingTest(Workspace):
         first = fake.requests[0]
         self.assertEqual(first["path"], f"/v1beta/models/{gemini.MODEL}:generateContent")
         self.assertEqual(first["body"]["contents"][0]["parts"][0]["text"], gemini.PROMPT)
-        self.assertEqual(first["body"]["generationConfig"]["maxOutputTokens"], 49152)
+        self.assertEqual(first["body"]["generationConfig"]["maxOutputTokens"], gemini.listed_output_tokens(2))
         self.assertEqual(gemini.MAX_OUTPUT_TOKENS, 49152, "the original's 4096 cut real answers; 70 frames need ~38,500")
         sent = base64.b64decode(first["images"][0]["inline_data"]["data"])
         self.assertEqual(sent, (self.frames / "frame_001_t00-00-01.jpg").read_bytes())
@@ -144,8 +144,8 @@ class ChunkingTest(Workspace):
         self.assertIn("FRAME 5: frame_005_t00-00-05.jpg", text)
         self.assertEqual(self.sleeps, [])
 
-    def test_the_default_is_seventy_frames_per_request(self):
-        self.assertEqual(gemini.CHUNK_SIZE, 70)
+    def test_the_default_is_thirty_five_frames_per_request(self):
+        self.assertEqual(gemini.CHUNK_SIZE, 35)
         with FakeGemini() as fake:
             self.read(fake, chunk_size=gemini.CHUNK_SIZE)
         self.assertEqual([len(r["images"]) for r in fake.requests], [5])
@@ -273,8 +273,13 @@ class BudgetTest(Workspace):
             gemini.read_frames(self.frames, KEY, endpoint="http://127.0.0.1:9/v1beta/models", chunk_size=2,
                                sleep=self.sleeps.append)
         worst = gemini.worst_attempt_cost(2)
+        self.assertIn("did not answer", str(caught.exception))
+        counters = gemini.new_counters()
+        with self.assertRaises(gemini.ReadingError) as caught:
+            gemini.read_frames(self.frames, KEY, endpoint="http://127.0.0.1:9/v1beta/models", chunk_size=2,
+                               sleep=self.sleeps.append, max_cost_usd=2.5 * worst, counters=counters)
+        self.assertAlmostEqual(counters["spent"], 2 * worst)
         self.assertIn(f"US${2 * worst:.2f} already spent", str(caught.exception))
-        self.assertIn("budget of US$0.50", str(caught.exception))
 
 
 class LabelTest(Workspace):
