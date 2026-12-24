@@ -25,6 +25,7 @@ folder goes when that run succeeds or when the person discards it. A run that
 paid nothing leaves nothing. One run at a time.
 """
 
+import contextlib
 import datetime
 import functools
 import hashlib
@@ -36,7 +37,7 @@ import threading
 import time
 from pathlib import Path
 
-from meetingtool import disk, spending, texts
+from meetingtool import disk, models, spending, texts
 from meetingtool.app import company, library, media
 from meetingtool.channels import chatgpt
 from meetingtool.frames import transcript as transcript_module
@@ -225,10 +226,9 @@ def check_request(data, data_dir, uploads, meeting_types, languages, videos=None
             nobody = False  # an unreadable transcript fails where it always did, in the run
         if nobody:
             raise JobError("app.request.qa_needs_speakers")
-    # The summary's model is the one chosen in Settings when the run is asked for (amendment 1); the register is
-    # always Gemini's.
-    model = company.summary_model(data_dir) if kind == "summary" else gemini.MODEL
+    # Each task's model is the one chosen in Settings when the run is asked for.
     payment = company.payment(data_dir)
+    chosen = {task: company.task_model(data_dir, task) for task in models.TASKS}
     if uses_chatgpt(payment, kind) and not company.training_off(data_dir):
         raise JobError("app.request.training")
     max_cost = data.get("max_cost", company.caps(data_dir)["meeting"])
@@ -240,7 +240,8 @@ def check_request(data, data_dir, uploads, meeting_types, languages, videos=None
             "meeting_type": meeting_type or None, "language": language or None, "format": kind,
             "transcript": transcript, "recording": recording, "recording_file": recording_file, "use": use,
             "notes": notes,
-            "notes_by": notes_by if notes is not None else "", "max_cost": float(max_cost), "model": model,
+            "notes_by": notes_by if notes is not None else "", "max_cost": float(max_cost), "models": chosen,
+            "model": chosen["summary" if kind == "summary" else "register"],
             "payment": payment}
 
 
@@ -250,12 +251,29 @@ def uses_chatgpt(payment, kind):
     return payment == "chatgpt" or (payment == "combined" and kind == "summary")
 
 
+def tasks_of(request):
+    """What a run asks of a model (models.TASKS)."""
+    looks = () if request.get("use") == "conversation" else ("reading",)
+    return (*looks, "summary" if request["format"] == "summary" else "register")
+
+
+def model_for(request, task):
+    """The model that does a task of a run: the one it was asked with."""
+    chosen = request.get("models", {}).get(task) or (request.get("model") if task == "summary" else None)
+    return chosen or providers.CATALOG.recommended[request.get("payment", "keys")][task]
+
+
+def paid_providers(request):
+    """The providers whose key a run needs, Google's first."""
+    ways = models.WAYS[request.get("payment", "keys")]
+    needed = {providers.MODELS[model_for(request, task)].provider.name for task in tasks_of(request)
+              if ways[task][0] == "key"}
+    return [providers.PROVIDERS[name] for name in ("gemini", "openai", "anthropic") if name in needed]
+
+
 def pays(request):
     """True if a run asks for something paid with a key."""
-    payment = request.get("payment", "keys")
-    if request.get("use") == "conversation" and request["format"] == "summary":
-        return payment == "keys"
-    return payment != "chatgpt"
+    return bool(paid_providers(request))
 
 
 def over_the_month(data_dir, request, allowed=None):
@@ -553,33 +571,42 @@ class Runner:
         self.codex.stop()
 
     def start(self, request, wait=False):
-        payment = request.get("payment", "keys")
-        key = summary_key = ""
-        # A summary of the conversation alone has no frames to read, which is what Gemini's key is for there.
-        reads_nothing = request["format"] == "summary" and request.get("use") == "conversation"
-        if payment != "chatgpt" and not (reads_nothing and (uses_chatgpt(payment, "summary") or providers.MODELS[
-                request.get("model", gemini.MODEL)].provider is not providers.GEMINI)):
-            key = self.read_key()
-            if not key:
-                raise JobError("app.run.no_key")
-        if uses_chatgpt(payment, request["format"]):
-            self.codex.check()  # before anything is spent
-        elif request["format"] == "summary":
-            # The summary's provider's key too, before anything is spent (amendment 1); Gemini's is the one above.
-            provider = providers.MODELS[request.get("model", gemini.MODEL)].provider
-            summary_key = key if provider is providers.GEMINI else self.read_key(provider.key_name)
-            if not summary_key:
-                raise JobError("app.run.no_key_for", provider=provider.label)
+        keys = {}  # every key the run needs, before anything is spent
+        for provider in paid_providers(request):
+            keys[provider.name] = self.read_key() if provider is providers.GEMINI else self.read_key(provider.key_name)
+            if not keys[provider.name]:
+                raise JobError("app.run.no_key") if provider is providers.GEMINI else JobError(
+                    "app.run.no_key_for", provider=provider.label)
+        if uses_chatgpt(request.get("payment", "keys"), request["format"]):
+            self.codex.check()
         with self.lock:
             if any(job.state in ACTIVE for job in self.jobs.values()):
                 raise JobError("app.run.busy")
             job = Job(request)
             self.jobs[job.id] = job
-        thread = threading.Thread(target=self._run, args=(job, key, summary_key), daemon=True)
+        thread = threading.Thread(target=self._run, args=(job, keys), daemon=True)
         thread.start()
         if wait:
             thread.join()
         return job
+
+    @contextlib.contextmanager
+    def idle(self):
+        """While no meeting is being processed, and none can start: the list
+        of models changes only then."""
+        with self.lock:
+            if any(job.state in ACTIVE for job in self.jobs.values()):
+                raise JobError("app.run.busy")
+            yield
+
+    def _channel(self, request, task, keys):
+        """How a task written in Gemini's shape reaches its model."""
+        model_id = model_for(request, task)
+        if models.WAYS[request.get("payment", "keys")][task][0] == "chatgpt":
+            return self.codex.channel(model_id)
+        provider = providers.MODELS[model_id].provider
+        endpoint = self.endpoint if provider is providers.GEMINI else self.endpoints.get(provider.name)
+        return providers.key_channel(model_id, keys[provider.name], endpoint)
 
     def _stage(self, job, name, call):
         stage = next(s for s in job.stages if s.name == name)
@@ -620,14 +647,13 @@ class Runner:
         the summary, and only with one saved (now, not when it paused)."""
         return bool(job.pause and job.pause.get("summary") and self.read_key(providers.OPENAI.key_name))
 
-    def _paid_stage(self, job, name, model, call):
-        """A stage that may be done with the person's ChatGPT (`model` is the
-        one it uses there, None for keys): call(channel). If it
+    def _paid_stage(self, job, name, channel, call):
+        """A stage that may be done with the person's ChatGPT: call(channel),
+        None for the summary's own way of using a key. If the subscription
         cannot go on, the run waits; it never goes on to a paid key by itself."""
-        channel = self.codex.channel(model) if model else None
         stage = next(s for s in job.stages if s.name == name)
         while True:
-            stage.subscription = channel is not None
+            stage.subscription = channel is not None and channel.free
             try:
                 return self._stage(job, name, functools.partial(call, channel))
             except chatgpt.Interrupted as error:
@@ -674,7 +700,7 @@ class Runner:
             stage.started = time.monotonic()
         stage.state = "running"
 
-    def _run(self, job, key, summary_key=None):
+    def _run(self, job, keys):
         # Imported here: the frames need av and numpy, the report python-docx.
         from meetingtool.frames.extract import extract_frames
         from meetingtool.report import document
@@ -682,7 +708,7 @@ class Runner:
 
         request = job.request
         payment = request.get("payment", "keys")
-        reader = chatgpt.READER_MODEL if payment == "chatgpt" else None
+        reader = self._channel(request, "reading", keys) if "reading" in tasks_of(request) else None
         project_dir = self.data_dir / request["project"]
         work = final = None
         folder_name = ""
@@ -759,9 +785,9 @@ class Runner:
                 job.stages[1].state = "skipped"
             elif request["format"] == "summary":
                 self._paid_stage(job, "reading", reader, lambda channel: gemini.read_frames(
-                    work, key, endpoint=self.endpoint, retry_delays=self.retry_delays, sleep=self.sleep,
+                    work, "", retry_delays=self.retry_delays, sleep=self.sleep,
                     max_cost_usd=request["max_cost"], counters=job.counters, channel=channel,
-                    reserve=summary_cost if payment == "keys" else None))
+                    reserve=summary_cost if models.WAYS[payment]["summary"][0] == "key" else None))
             else:
                 job.stages[1].state = "skipped"
             later = {}
@@ -771,21 +797,22 @@ class Runner:
                 return {"id": ""}
 
             if request["format"] == "qa":
-                write, chosen, asked = qa.write_register, {"endpoint": self.endpoint}, reader
-                chosen["conversation_only"] = conversation_only
+                write, asked = qa.write_register, self._channel(request, "register", keys)
+                chosen = {"frames_channel": reader, "conversation_only": conversation_only}
             else:  # the model chosen in Settings, with its provider's key and address (amendment 1)
-                model_id = request.get("model", gemini.MODEL)
+                model_id = model_for(request, "summary")
                 provider = providers.MODELS[model_id].provider
-                write, asked = writer.write_summary, model_id if uses_chatgpt(payment, "summary") else None
+                write = writer.write_summary
+                asked = self.codex.channel(model_id) if uses_chatgpt(payment, "summary") else None
                 chosen = {"model": model_id, "endpoint": self.endpoint if provider is providers.GEMINI
                           else self.endpoints.get(provider.name), "conversation_only": conversation_only}
 
             def write_key(channel):
                 if channel is not None:
                     return ""
-                if request["format"] == "summary" and asked:  # the quota ran out and the person chose their key
+                if asked:  # the quota ran out and the person chose their key
                     return self.read_key(providers.OPENAI.key_name) or ""
-                return summary_key or key
+                return keys[provider.name]
 
             written = self._paid_stage(job, request["format"], asked, lambda channel: write(
                 work, transcript, write_key(channel), data_dir=self.data_dir, project=request["project"],

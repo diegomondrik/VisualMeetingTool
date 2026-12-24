@@ -83,7 +83,7 @@ class Running(unittest.TestCase):
         self.opened = []
         # The tests written before amendment 1 process with Gemini, as the application did then; the new ones choose.
         if self.model:
-            company.set_summary_model(self.data, self.model)
+            company.set_models(self.data, {"summary": self.model})
         self.fake = FakeGemini(self.script()).__enter__()
         self.app = server.App(self.data, read_key=self.keys.read, save_key=self.keys.save, delete_key=self.keys.delete,
                               endpoint=self.fake.endpoint, sleep=lambda seconds: None, retry_delays=(0, 0),

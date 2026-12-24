@@ -109,3 +109,15 @@ form label.cap { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; 
   table.amounts td:first-child { font-weight: 700; }
   table.amounts td.number::before { content: attr(data-head); color: var(--muted); font-weight: 400; text-align: left; }
 }
+form label.task { display: grid; grid-template-columns: 1fr minmax(0, 420px); gap: 4px 20px; align-items: center;
+  border-top: 1px solid var(--line); margin: 0; padding: 12px 0; }
+.task select { width: 100%; min-width: 0; }
+.task .hint { grid-column: 2; }
+.found { display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  border-top: 1px solid var(--line); padding: 10px 0; }
+.found button { white-space: nowrap; }
+.found .message:empty { display: none; }
+@media (max-width: 600px) {
+  form label.task { grid-template-columns: 1fr; }
+  .task .hint { grid-column: 1; }
+}

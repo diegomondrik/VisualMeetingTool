@@ -7,12 +7,11 @@ companies put it last (docs/evidence/01M7B76KPE7XJMKQ2820C15Z9H/
 model-comparison.md). The owner chose GPT-6.1 Sol, with the model left to
 choose: "usemos sol pero podamos configurarlo para otro modelo".
 
-The list is closed, so that the spending ceiling can reserve the worst case
-of every attempt at that model's price (gemini.call_checked). Each price
-carries the day it holds from, and a cost is counted at the price of the day
-it is paid (Gemini Flash doubles on 2027-01-01). Prices are the providers'
-own pages read on 2026-11-15 (OpenAI, Google) and Anthropic's price table of
-2026-11-03.
+The list is closed (meetingtool.models, since WI-3.0.0-5), so that the
+spending ceiling can reserve the worst case of every attempt at that model's
+price (gemini.call_checked). Each price carries the day it holds from, and a
+cost is counted at the price of the day it is paid (Gemini Flash doubles on
+2027-01-01).
 
 Every provider is reached the way Gemini already was: plain HTTP with the
 standard library, the key in a header and never in the URL. Each answer is
@@ -24,13 +23,9 @@ by it.
 """
 
 import dataclasses
-import datetime
 
+from meetingtool import models
 from meetingtool.reading import gemini
-
-# The day from which a price holds, and the price in US$ per million tokens (input, output; reasoning is billed
-# as output by every provider here).
-ALWAYS = datetime.date(2000, 1, 1)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -82,6 +77,23 @@ class Provider:
         contents = [{**payload["contents"][0], "parts": [{**payload["contents"][0]["parts"][0], "text": text}]}]
         return {**payload, "contents": contents}
 
+    def from_gemini(self, model, payload):
+        """A request in Gemini's shape (text, and images among it) as this
+        provider takes it: Google's as it is, or Anthropic's (the list of models
+        is not let offer OpenAI's keys for it: models.check)."""
+        if self.name == "gemini":
+            return payload
+        content = []
+        for part in payload["contents"][0]["parts"]:
+            if "text" in part:
+                content.append({"type": "text", "text": part["text"]})
+            else:
+                content.append({"type": "image", "source": {
+                    "type": "base64", "media_type": part["inline_data"]["mime_type"],
+                    "data": part["inline_data"]["data"]}})
+        return {"model": model, "max_tokens": payload["generationConfig"]["maxOutputTokens"],
+                "output_config": {"effort": "medium"}, "messages": [{"role": "user", "content": content}]}
+
     def normalize(self, answer):
         """The answer in Gemini's shape. Whatever does not have the
         expected form is passed on as it is, for the check to refuse."""
@@ -110,17 +122,51 @@ class Model:
     tested: bool
 
 
-MODELS = {model.id: model for model in (
-    Model("gpt-6.1-sol", "GPT-6.1 Sol", OPENAI, ((ALWAYS, 2.00, 10.00),), True),
-    # Two real meetings, two blind judges (WI-3.0.0-2): 6.2 did not beat 6.1, which stays the default.
-    Model("gpt-6.2-sol", "GPT-6.2 Sol", OPENAI, ((ALWAYS, 2.00, 10.00),), False),
-    Model("claude-opus-5-6", "Claude Opus 5.6", ANTHROPIC, ((ALWAYS, 4.00, 20.00),), False),
-    Model("claude-sonnet-5-6", "Claude Sonnet 5.6", ANTHROPIC, ((ALWAYS, 2.00, 10.00),), False),
-    Model(gemini.MODEL, "Gemini Flash", GEMINI, gemini.PRICES, True),
-)}
-DEFAULT_MODEL = "gpt-6.1-sol"
-# A model chosen in an earlier version and replaced by its next one, at the same price.
-SUCCESSORS = {"claude-opus-5-5": "claude-opus-5-6", "claude-sonnet-5-5": "claude-sonnet-5-6"}
+# The list in use, and what is read from it: replaced whole by use(), never changed.
+CATALOG = MODELS = DEFAULT_MODEL = None
+
+
+def use(catalog):
+    """Put a list of models (meetingtool.models) in use in this process."""
+    global CATALOG, MODELS, DEFAULT_MODEL
+    CATALOG = catalog
+    MODELS = {entry.id: Model(entry.id, entry.label, PROVIDERS[entry.provider], entry.prices,
+                              entry.tasks.get("summary", {}).get("key") == "tested")
+              for entry in catalog.models.values()}
+    DEFAULT_MODEL = catalog.recommended["keys"]["summary"]
+
+
+use(models.built_in())
+
+@dataclasses.dataclass(frozen=True)
+class KeyChannel:
+    """One model reached with the person's key, for the requests written in
+    Gemini's shape: the frames and the register (WI-3.0.0-5). Unlike the
+    subscription's, it is paid: gemini.call_checked counts and caps it."""
+    model: str
+    label: str
+    provider: Provider
+    prices: tuple
+    key: str = dataclasses.field(repr=False)
+    endpoint: str
+    free = False
+
+    @property
+    def url(self):
+        """What tells its kept answers from the ones of another model."""
+        return f"{self.provider.name}/{self.model}"
+
+    def post(self, payload):
+        status, answer, reason = gemini.post_generate(
+            self.provider.url(self.endpoint, self.model), self.key, self.provider.from_gemini(self.model, payload),
+            self.provider.headers(self.key))
+        return status, self.provider.normalize(answer) if status == 200 else answer, reason
+
+
+def key_channel(model_id, key, endpoint=None):
+    spec = model(model_id)
+    return KeyChannel(spec.id, spec.label, spec.provider, spec.prices, key, endpoint or spec.provider.endpoint)
+
 
 # What a summary request of a meeting like the test one weighs, to show its cost in Settings: 47,000 tokens in
 # and 15,000 out (the 2026-11-15 rounds). The ceiling's minimum reserves more: two attempts at the whole output

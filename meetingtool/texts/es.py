@@ -357,9 +357,6 @@ TEXTS = {
     "app.company.use_logo": "Usar este logo",
     "app.company.remove_logo": "Quitar el logo",
     "app.key.title": "Claves",
-    "app.key.intro.keys": "Cada proveedor tiene su clave, guardada en el Administrador de credenciales de Windows. La de "
-                     "Gemini hace falta siempre (lee las imágenes); la de OpenAI o la de Anthropic, sólo si el resumen "
-                     "lo escribe un modelo suyo.",
     "app.key.of": "Clave de {provider}",
     "app.key.saved": "Hay una clave guardada ({length} caracteres). No se muestra nunca.",
     "app.key.none": "No hay una clave guardada.",
@@ -373,13 +370,6 @@ TEXTS = {
     "app.key.save": "Guardar la clave",
     "app.key.delete_confirm_of": "¿Borrar la clave de {provider} guardada?",
     "app.key.delete": "Borrar la clave",
-    "app.model.title": "Modelo que escribe el resumen",
-    "app.model.recommended": "recomendado",
-    "app.model.untested": "sin probar en la aplicación",
-    "app.model.cost": "~{cost} el resumen",
-    "app.model.save": "Guardar el modelo",
-    "app.model.hint": "Es el costo del resumen en una reunión como la de prueba, en un intento. Las imágenes las lee "
-                      "siempre Gemini, y el registro de preguntas también lo escribe Gemini.",
     "app.template.title": "Plantilla de Word de la empresa",
     "app.template.unusable": "La plantilla guardada ya no se puede usar: {problem}",
     "app.template.unusable_hint": "Cargá otra, o dejá de usarla para que los informes salgan con el diseño neutro.",
@@ -459,8 +449,6 @@ TEXTS = {
     "app.request.bad_ceiling": "el tope de la reunión tiene que ser un número de dólares mayor que 0 y hasta 5",
     "app.request.project_not_text": "el nombre y el cliente son texto",
     "app.run.no_key": "no hay una clave de Gemini guardada: guardala en Ajustes",
-    "app.run.no_key_for": "el resumen lo escribe un modelo de {provider} y no hay una clave de {provider} guardada: "
-                          "guardala en Ajustes o elegí otro modelo",
     "app.run.busy": "ya hay una reunión procesándose: esperá a que termine",
     "app.run.folder_taken": "ya hay una carpeta {folder} en el proyecto",
     "app.run.closed": "MeetingTool se cerró mientras la reunión se procesaba: no se agregó al proyecto",
@@ -468,7 +456,6 @@ TEXTS = {
     "app.open.windows_only": "abrir el Word desde acá sólo funciona en Windows: descargalo",
     "app.data_folder_in_use": "MeetingTool ya está abierto sobre {folder}: usá esa ventana",
     "app.settings.unknown_language": "no hay un idioma {value!r} para la aplicación",
-    "app.settings.unknown_model": "no hay un modelo {value!r} para el resumen",
     "app.key.unknown_provider": "no hay un proveedor {value!r}",
     "app.company.name_not_text": "el nombre de la empresa es texto",
     "app.company.name_too_long": "el nombre de la empresa puede tener hasta {limit} caracteres",
@@ -550,9 +537,6 @@ TEXTS = {
         "Tu clave de Google lee las imágenes y escribe el registro de preguntas. Tu suscripción de ChatGPT "
         "escribe el resumen."),
     "app.payment.combined.cost": "Pagás solo lo de Google. El resumen usa el cupo de tu plan.",
-    "app.payment.keys": "Solo claves",
-    "app.payment.keys.what": "Cada paso se paga por uso con tus claves.",
-    "app.payment.keys.cost": "Para quien no tiene ChatGPT.",
     "app.payment.chatgpt": "Solo ChatGPT",
     "app.payment.chatgpt.what": "Tu suscripción hace todo: lee las imágenes y escribe el resumen o el registro.",
     "app.payment.chatgpt.cost": (
@@ -578,11 +562,6 @@ TEXTS = {
     "app.chatgpt.training_why": (
         "La aplicación no puede ver esa opción: por eso te lo pregunta. Sin esta confirmación no envía "
         "reuniones por la suscripción."),
-    "app.model.quota": "usa tu cupo",
-    "app.model.hint_quota": "Con «Solo claves» también aparecen los de Claude y Google, con su costo.",
-    "app.key.intro.combined": (
-        "Las claves se guardan en el Administrador de credenciales de Windows. Con la forma de pago elegida "
-        "hace falta la de Gemini."),
     "app.key.intro.chatgpt": "Con la forma de pago elegida no hace falta ninguna clave.",
     "app.key.spare": "Otras claves, que no hacen falta con lo que elegiste",
     "app.key.spare_hint": (
@@ -766,4 +745,47 @@ TEXTS = {
     "js.cap.lower": "Bajar el tope de esta reunión",
     "js.cap.cancel": "Cancelar",
     "js.cap.once": "Autorizar no cambia el tope: la próxima reunión vuelve a preguntar.",
+    "app.model.title": "Modelos de IA",
+    "app.model.hint": "Aparecen los que sirven para la forma de pago elegida. El costo es el de un resumen de una reunión "
+                      "como la de prueba, en un intento.",
+    "app.model.task.summary": "Escribir el resumen",
+    "app.model.task.reading": "Leer las imágenes",
+    "app.model.task.register": "Escribir el registro de preguntas",
+    "app.model.tested": "Probados",
+    "app.model.untested": "Sin probar en la aplicación",
+    "app.model.with_cost": "{model} · ~{cost}",
+    "app.model.with_quota": "{model} · usa tu cupo",
+    "app.model.recommended": "Recomendado: {model}",
+    "app.model.save": "Guardar los modelos",
+    "app.model.back": "Volver a los recomendados",
+    "app.model.new_title": "Modelos nuevos",
+    "app.model.never": "Todavía no buscaste modelos nuevos.",
+    "app.model.searched": "Última búsqueda: {day}",
+    "app.model.find": "Buscar modelos nuevos",
+    "app.model.news": "Ya se pueden usar ({count})",
+    "app.model.news.best": "Es el recomendado: ganó en las pruebas.",
+    "app.model.news.tested": "Está probado.",
+    "app.model.use": "Usar este",
+    "app.model.unreviewed": "Existen, pero todavía no se probaron ({count})",
+    "app.model.unreviewed.hint": "No se pueden elegir: falta comprobar su calidad y su precio.",
+    "app.model.nothing": "No hay nada nuevo.",
+    "app.model.asked": "Se les preguntó qué modelos tienen a: {names}.",
+    "app.model.failed": "No contestaron: {names}. Probá de nuevo más tarde.",
+    "app.model.new_hint": "Buscar no gasta ni envía datos de tus reuniones. Tus modelos no cambian hasta que elegís otro.",
+    "models.invalid": "la lista de modelos no se puede usar: está mal {what}",
+    "models.newer": "la lista de modelos es de una versión más nueva de MeetingTool: actualizá la aplicación",
+    "models.not_fetched": "no se pudo buscar la lista de modelos: comprobá la conexión a internet",
+    "app.key.intro": "Las claves se guardan en el Administrador de credenciales de Windows. Con lo que elegiste hace "
+                     "falta: {names}.",
+    "app.key.spare_hint_keys": "Hacen falta solo si elegís un modelo de esa empresa.",
+    "app.run.no_key_for": "elegiste un modelo de {provider} y no hay una clave de {provider} guardada: guardala en Ajustes "
+                          "o elegí otro modelo",
+    "app.settings.unknown_model": "el modelo {value!r} no sirve para esa tarea con la forma de pago elegida",
+    "app.payment.recommended": "recomendado",
+    "app.payment.keys": "Varias claves",
+    "app.payment.keys.what": "Cada tarea se paga por uso, con la clave de la empresa que elijas.",
+    "app.payment.keys.cost": "Para quien no tiene ChatGPT o prefiere combinar empresas.",
+    "app.payment.claude": "Solo Claude",
+    "app.payment.claude.what": "Una clave de Anthropic hace todo: lee las imágenes y escribe el resumen o el registro.",
+    "app.payment.claude.cost": "Se paga por uso. El plan Claude Pro o Max no sirve para esto: la clave se saca aparte.",
 }

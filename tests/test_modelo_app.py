@@ -24,22 +24,25 @@ class ModelSettingsTest(Running):
     def test_sol_is_chosen_by_default_and_the_claude_models_are_marked_untested(self):
         self.assertEqual(company.summary_model(self.data), "gpt-6.1-sol")
         text = self.page("/settings")
-        self.assertIn('value="gpt-6.1-sol" checked', text)
-        self.assertIn("GPT-6.1 Sol — OpenAI · recomendado", text)
-        self.assertIn("Claude Opus 5.6 — Anthropic · sin probar en la aplicación", text)
-        self.assertIn("Claude Sonnet 5.6 — Anthropic · sin probar en la aplicación", text)
-        self.assertIn("Gemini Flash — Google", text)
-        self.assertIn(f"~{text_money(providers.shown_cost('gpt-6.1-sol'))} el resumen", text)
+        tested, untested = text.split('<select name="summary">')[1].split("</select>")[0].split("</optgroup>")[:2]
+        self.assertIn('label="Probados"', tested)
+        cost = text_money(providers.shown_cost("gpt-6.1-sol"))
+        self.assertIn(f'<option value="gpt-6.1-sol" selected>GPT-6.1 Sol · ~{cost}</option>', tested)
+        self.assertIn("Gemini Flash", tested)
+        self.assertIn('label="Sin probar en la aplicación"', untested)
+        for model_id in [m.id for m in providers.MODELS.values() if m.provider is providers.ANTHROPIC and not m.tested]:
+            self.assertIn(f'value="{model_id}"', untested)
+        self.assertIn("Recomendado: GPT-6.1 Sol", text)
 
     def test_the_model_is_saved_in_the_settings_and_one_outside_the_list_is_refused(self):
-        self.api("/api/summary-model", {"model": "claude-opus-5-6"})
+        self.api("/api/models", {"summary": "claude-opus-5-6"})
         self.assertEqual(company.summary_model(self.data), "claude-opus-5-6")
-        self.assertEqual(json.loads((self.data / company.SETTINGS_NAME).read_text(encoding="utf-8"))["summary_model"],
-                         "claude-opus-5-6")
-        self.assertIn('value="claude-opus-5-6" checked', self.page("/settings"))
+        self.assertEqual(json.loads((self.data / company.SETTINGS_NAME).read_text(encoding="utf-8"))["models"],
+                         {"keys": {"summary": "claude-opus-5-6"}})
+        self.assertIn('value="claude-opus-5-6" selected', self.page("/settings"))
         for wrong in ("gpt-6.1-terra", "", 7, None):
             with self.subTest(model=wrong):
-                self.api("/api/summary-model", {"model": wrong}, expect=400)
+                self.api("/api/models", {"summary": wrong}, expect=400)
         self.assertEqual(company.summary_model(self.data), "claude-opus-5-6")
 
     def test_a_record_edited_by_hand_falls_back_to_the_default(self):
@@ -48,7 +51,7 @@ class ModelSettingsTest(Running):
 
     def test_a_new_meeting_starts_with_the_cap_of_settings_whatever_the_model(self):
         project = self.new_project()
-        self.api("/api/summary-model", {"model": "claude-opus-5-6"})
+        self.api("/api/models", {"summary": "claude-opus-5-6"})
         self.assertIn('name="max_cost" type="number" min="0.01" max="5" step="0.01" value="1.50"',
                       self.page(f"/p/{project}/new"))
 

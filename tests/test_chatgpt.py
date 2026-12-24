@@ -442,7 +442,7 @@ class OnlyChatGPTTest(Paying):
         self.assertEqual(job["state"], "done", job["error"])
         self.assertEqual((self.fake.requests, self.openai.requests), ([], []))
         reading, summary = self.codex.calls
-        self.assertIn(chatgpt.READER_MODEL, reading["args"])
+        self.assertIn("gpt-6.2-sol", reading["args"])
         self.assertTrue(reading["images"])
         self.assertIn("gpt-6.1-sol", summary["args"])
         self.assertEqual(job["spent_usd"], 0)
@@ -474,7 +474,7 @@ class RegisterTest(Paying):
         self.assertTrue(self.codex.calls[1]["images"])
         self.assertEqual(self.codex.calls[2]["images"], self.codex.calls[1]["images"][:1], "read again")
         self.assertNotIn("Same data", self.codex.calls[3]["text"])
-        self.assertTrue(all(chatgpt.READER_MODEL in call["args"] for call in self.codex.calls))
+        self.assertTrue(all("gpt-6.2-sol" in call["args"] for call in self.codex.calls))
 
 
 class ReserveTest(Processing):
@@ -558,7 +558,7 @@ class SettingsTest(Running):
         self.assertFalse(company.training_off(self.data))
 
     def test_a_model_of_another_company_is_not_used_with_the_subscription_and_comes_back_with_keys(self):
-        self.api("/api/summary-model", {"model": "claude-opus-5-6"})
+        self.api("/api/models", {"summary": "claude-opus-5-6"})
         self.api("/api/payment", {"payment": "combined"})
         self.assertEqual(company.summary_model(self.data), providers.DEFAULT_MODEL)
         self.api("/api/payment", {"payment": "keys"})
