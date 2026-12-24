@@ -149,14 +149,20 @@ def lost(data_dir):
     has to choose again before a meeting is sent: {"payment": True} for the
     way of paying, or {task: the id chosen}. Taking the recommended ones
     without asking could send the meeting to another company."""
-    settings = _read(data_dir)
+    return _lost(_read(data_dir))
+
+
+def _lost(settings):
     chosen, catalog = settings.get("payment"), providers.CATALOG
     if isinstance(chosen, str) and chosen in models.WAYS and chosen not in catalog.ways():
         return {"payment": True}
     way, found = _payment(settings), {}
     kept = settings.get("models")
     kept = kept.get(way) if isinstance(kept, dict) else None
-    for task in models.TASKS if isinstance(kept, dict) else ():
+    kept = kept if isinstance(kept, dict) else {}
+    if way == "keys":  # where an earlier version's choice could be of any company
+        kept = {"summary": settings.get("summary_model")} | kept
+    for task in models.TASKS:
         model_id = kept.get(task)
         if isinstance(model_id, str) and catalog.successors.get(model_id, model_id) not in catalog.options(way, task):
             found[task] = model_id[:80]
@@ -202,9 +208,10 @@ def recommended_models(data_dir):
         way, kept = _payment(settings), settings.get("models")
         kept = {name: value for name, value in kept.items() if name != way} if isinstance(kept, dict) else {}
         old = settings.pop("summary_model", None)
-        if old is not None:  # one for every way, in an earlier version: the other ones keep it
-            for name in providers.CATALOG.ways():
-                if name != way:
+        if isinstance(old, str):  # one for every way, in an earlier version: the others that can use it keep it
+            catalog = providers.CATALOG
+            for name in catalog.ways():
+                if name != way and catalog.successors.get(old, old) in catalog.options(name, "summary"):
                     kept[name] = {"summary": old} | (kept[name] if isinstance(kept.get(name), dict) else {})
         settings["models"] = kept
 
@@ -250,10 +257,13 @@ def find_models(data_dir, read_key, fetcher=models.get, idle=contextlib.nullcont
         old = old if isinstance(old, dict) else {}
 
         def earlier(name):  # what an earlier search brought and the person did not take is still new to them
-            return [item for item in old[name] if isinstance(item, dict)] if isinstance(old.get(name), list) else []
+            return [item for item in old[name] if isinstance(item, dict)
+                    and all(isinstance(value, str) for value in item.values())] if isinstance(old.get(name), list) else []
 
-        stay, replaced = {}, []
+        stay, replaced, waiting = {}, [], _lost(settings)
         for task in models.TASKS:
+            if task in waiting:
+                continue  # the person still has to choose: what is recommended meanwhile is not their choice
             chosen = _chosen(settings, way, task)
             used, now = providers.CATALOG.choice(way, task, chosen), found.choice(way, task, chosen)
             if used == now:
@@ -274,13 +284,13 @@ def find_models(data_dir, read_key, fetcher=models.get, idle=contextlib.nullcont
             "replaced": [item for item in earlier("replaced") if (item.get("way"), item.get("task"))
                          not in {(one["way"], one["task"]) for one in replaced}] + replaced,
             "untested": untested, "asked": asked, "failed": failed}
+        if text is not None:  # last, and before the settings are written: if it fails, neither changes
+            models.keep(data_dir, text)
 
     with idle():
         if providers.CATALOG is not before:  # another search ended first
             raise SettingsError("app.model.search_again")
         _change(data_dir, change)
-        if text is not None:
-            models.keep(data_dir, text)
         providers.use(found)
 
 

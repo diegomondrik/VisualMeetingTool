@@ -109,6 +109,7 @@ class CheckTest(unittest.TestCase):
             change(["recommended", "keys", "summary"], "gpt-9"),
             change(["recommended", "combined", "summary"], SONNET),
             change(["recommended", "claude"], dict.fromkeys(models.TASKS, SONNET)),
+            change(["models", 0, "provider"], "gemini"),
             change(["successors"], {"claude-old": "gpt-9"}), change(["successors"], {"claude-old": []}),
             change(["successors"], {"claude-old": "gpt-6.1-sol"}), change(["reviewed"], {"openai": [6, 3]}),
         ]
@@ -237,6 +238,37 @@ class FindTest(Running):
         company.check_choices(self.data)
         self.assertNotIn("ya no está en la lista", self.settings_text())
 
+    def test_a_later_list_does_not_choose_for_the_person(self):
+        company.set_models(self.data, {"summary": "claude-opus-5-6"})
+        self.find(without("claude-opus-5-6"), gemini=[])
+        third = with_new_summary(3)
+        third["successors"] = {}
+        third["models"] = [item for item in third["models"] if item["id"] != "claude-opus-5-6"]
+        self.find(third, gemini=[])
+        with self.assertRaises(company.SettingsError):
+            company.check_choices(self.data)
+
+    def test_the_choice_of_an_earlier_version_is_asked_again_too(self):
+        (self.data / company.SETTINGS_NAME).write_text('{"summary_model": "claude-opus-5-6"}', encoding="utf-8")
+        company.check_choices(self.data)
+        providers.use(models.check(without("claude-opus-5-6")))  # as a new version's list would be
+        with self.assertRaises(company.SettingsError):
+            company.check_choices(self.data)
+
+    def test_if_the_list_cannot_be_kept_nothing_changes(self):
+        company.set_models(self.data, {"summary": "gpt-6.2-sol"})
+        before = (self.data / company.SETTINGS_NAME).read_bytes()
+        with mock.patch.object(models, "keep", side_effect=OSError("full")), self.assertRaises(OSError):
+            company.find_models(self.data, self.app.read_key, published(without("gpt-6.2-sol"), gemini=[]))
+        self.assertEqual((self.data / company.SETTINGS_NAME).read_bytes(), before)
+        self.assertEqual(providers.CATALOG.revision, OWN["revision"])
+
+    def test_a_record_of_searches_edited_by_hand_does_not_stop_the_next_one(self):
+        (self.data / company.SETTINGS_NAME).write_text(json.dumps(
+            {"models_found": {"news": [{"way": []}, 3], "replaced": [{"way": [], "task": {}}]}}), encoding="utf-8")
+        self.find(OWN, gemini=[])
+        self.settings_text()
+
     def test_a_damaged_list_does_not_change_the_way_of_paying_in_silence(self):
         self.find(with_claude(), gemini=[])
         self.api("/api/payment", {"payment": "claude"})
@@ -256,6 +288,14 @@ class FindTest(Running):
             next(item for item in data["models"] if item["id"] == "gpt-6.1-sol")["prices"] = [["2000-01-01", price, price]]
             with self.subTest(price=price), self.assertRaises(models.CatalogError):
                 models.fetch(models.built_in(), published(data))
+
+    def test_a_price_of_today_is_not_taken_for_the_one_of_later(self):
+        data = copy.deepcopy(OWN) | {"revision": 2}
+        flash = next(item for item in data["models"] if item["id"] == gemini.MODEL)
+        flash["prices"] = [["2000-01-01", *(price / 4 for price in flash["prices"][0][1:])]]
+        self.assertGreater(len(next(item for item in OWN["models"] if item["id"] == gemini.MODEL)["prices"]), 1)
+        with self.assertRaises(models.CatalogError):
+            models.fetch(models.built_in(), published(data))
 
     def test_a_run_whose_model_left_the_list_does_not_start(self):
         request = {"payment": "keys", "format": "summary", "use": "conversation", "models": {"summary": "gpt-9"}}
@@ -348,6 +388,8 @@ class ChooseTest(Running):
             {"summary_model": "claude-opus-5-6", "payment": "chatgpt"}), encoding="utf-8")
         self.api("/api/models/recommended", {})
         self.assertEqual(company.summary_model(self.data), "gpt-6.1-sol")
+        self.api("/api/payment", {"payment": "combined"})
+        company.check_choices(self.data)  # it never was that way's
         self.api("/api/payment", {"payment": "keys"})
         self.assertEqual(company.summary_model(self.data), "claude-opus-5-6")
 

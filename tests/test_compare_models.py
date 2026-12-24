@@ -137,12 +137,13 @@ class CompareTest(unittest.TestCase):
         sides = [made(model, None) for model in ("gemini-flash-latest", "claude-sonnet-5-6")]
         judges = [made(model, lambda _: tie) for model in ("gpt-6.1-sol", "claude-opus-5-6")]
         with mock.patch.object(tool.qa, "write_register", register):
-            with self.assertRaises(tool.CompareError):  # images nobody read: a judge could not check them
-                tool.compare("register", *sides, judges, [self.meeting], self.tmp / "out", 5.0)
             (self.meeting / tool.qa.READING_NAME).write_text("[FRAME 1]\n- PANTALLA\n", encoding="utf-8")
             tool.compare("register", *sides, judges, [self.meeting], self.tmp / "out", 5.0)
         self.assertEqual(asked, [False, False])
-        self.assertIn("PANTALLA", json.dumps(judges[0].channel.sent))
+        sent = judges[0].channel.sent[0]["contents"][0]["parts"]
+        self.assertIn("PANTALLA", json.dumps(sent))
+        self.assertIn({"text": tool.SAMPLE}, sent)
+        self.assertEqual(sum("inline_data" in part for part in sent), tool.FRAMES)
 
     def test_a_most_that_is_no_number_and_a_subscription_nobody_checked_are_refused(self):
         for most in (float("nan"), float("inf"), 0, -1):

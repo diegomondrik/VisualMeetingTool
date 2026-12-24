@@ -58,6 +58,10 @@ Check each error twice before listing it. Answer only with JSON:
 """
 
 
+SAMPLE = """These images are a sample of what the screen showed. Do not count as invented what a register says it saw on
+the screen at another moment, unless the material contradicts it."""
+
+
 class CompareError(Exception):
     """What stops a comparison."""
 
@@ -177,10 +181,13 @@ def verdict(task, judge, meeting, pair, room, flip=None):
     letters = dict(zip("AB", reversed(pair) if flip else pair))
     folder, transcript, _, _ = meeting
     parts = [{"text": JUDGE.format(what=ASKED[task])}]
-    if task == "reading":
-        for path in spread(gemini.frame_files(folder), FRAMES):
+    if task != "summary":  # a register reads the images again; a summary is made from their reading
+        images = spread(gemini.frame_files(folder), FRAMES)
+        if images and task == "register":
+            parts.append({"text": SAMPLE})
+        for path in images:
             parts += gemini._payload([path], 1)["contents"][0]["parts"][2:]
-    else:
+    if task != "reading":
         said = "\n".join(f"[{qa.minute(start)}] {who}: {text}" for start, who, text in writer.read_turns(transcript))
         parts.append({"text": f"##### TRANSCRIPT\n{said}"})
         if seen(folder):
@@ -247,10 +254,6 @@ def compare(task, current, candidate, judges, meetings, out, max_cost):
         raise CompareError("the most to spend is a number above zero")
     out = Path(out)
     gemini.check_outside_repository(out)
-    for folder in meetings if task == "register" else ():
-        if gemini.frame_files(Path(folder)) and not seen(Path(folder)):
-            # A judge without the screens would call invented what a register took from them.
-            raise CompareError(f"{folder}: it has images that were never read; process it first")
     out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         raise CompareError(f"{out}: it is not empty")

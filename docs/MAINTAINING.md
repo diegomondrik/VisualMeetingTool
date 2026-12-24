@@ -49,6 +49,8 @@ The list of models (`meetingtool/models/catalog.json`, read by `models.check`):
   processes a meeting. A price under a quarter of the one the installed version
   carries is refused as a mistake. Do not take a way of paying out once it was
   published: whoever uses it refuses the whole list.
+- A new version of the application can recommend a model of another company to
+  someone who never chose one, with several keys: say it in its release notes.
 - `reviewed` is the newest version somebody looked at of each provider: the
   models later than it are shown as not tested (`models.unreviewed`). When a
   new one is looked at and discarded, raise it.

@@ -44,6 +44,7 @@ TASKS = ("summary", "reading", "register")
 ROUTES = ("key", "chatgpt")
 STATES = ("tested", "untested")
 PROVIDERS = ("openai", "anthropic", "gemini")
+FAMILIES = {"openai": "gpt-", "anthropic": "claude-", "gemini": "gemini-"}  # how each one's ids start
 # For each way of paying, how each task is reached, and with which providers ("" is any).
 WAYS = {
     "combined": {"summary": ("chatgpt", "openai"), "reading": ("key", "gemini"), "register": ("key", "gemini")},
@@ -138,7 +139,7 @@ def _entry(item, number):
     _need(isinstance(model_id, str) and _ID.fullmatch(model_id), f"{where}.id")
     _need(isinstance(label, str) and 0 < len(label) <= 60 and label.isprintable() and label.strip() == label,
           f"{where}.label")
-    _need(item.get("provider") in PROVIDERS, f"{where}.provider")
+    _need(item.get("provider") in PROVIDERS and model_id.startswith(FAMILIES[item["provider"]]), f"{where}.provider")
     _need(isinstance(tasks, dict) and tasks, f"{where}.tasks")
     kept = {}
     for task, routes in tasks.items():
@@ -203,13 +204,18 @@ def parse(raw):
 
 def _fetched(raw):
     """A list from outside: check(), and no price far below the one this
-    version carries for the same model, which the caps would believe."""
+    version carries for the same model and day, which the caps would believe."""
     found = parse(raw)
+
+    def on(rows, day):
+        return [row for row in rows if row[0] <= day][-1:] or rows[:1]
+
     for model_id, own in built_in().models.items():
         if model_id in found.models:
-            for column in (1, 2):
-                least = min(row[column] for row in own.prices) * LEAST_OF_OWN
-                _need(all(row[column] >= least for row in found.models[model_id].prices), f"{model_id}.prices")
+            rows = found.models[model_id].prices
+            for day in {row[0] for row in (*own.prices, *rows)}:
+                (_, *mine), (_, *theirs) = on(own.prices, day)[0], on(rows, day)[0]
+                _need(all(new >= old * LEAST_OF_OWN for old, new in zip(mine, theirs)), f"{model_id}.prices")
     return found
 
 
