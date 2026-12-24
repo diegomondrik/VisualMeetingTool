@@ -48,7 +48,7 @@ TEXTS = {
     "gemini.reason.not_json": "la respuesta no es JSON",
     "gemini.reason.no_answer": "sin respuesta ({kind})",
     "gemini.over_budget": "se frenó antes de mandar {what}: ese pedido podía costar hasta US${worst:.2f}, y con unos "
-                          "US${spent:.2f} ya gastados podía pasar el techo de US${budget:.2f}; no se escribió nada"
+                          "US${spent:.2f} ya gastados podía pasar el tope de US${budget:.2f}; no se escribió nada"
                           "{refused}",
     "gemini.estimate_short": "se frenó{unsent}: la respuesta a {after} usó más tokens de los que se estimaba que usaría "
                              "su pedido, y costó US${cost:.4f} contra los US${estimated:.4f} estimados, así que la "
@@ -255,7 +255,6 @@ TEXTS = {
     "app.col.meeting": "Reunión",
     "app.col.type": "Tipo",
     "app.col.stage": "Etapa",
-    "app.col.state": "Estado",
     "app.col.time": "Tiempo",
     "app.col.paid": "Pagado",
     "app.projects.title": "Proyectos",
@@ -307,7 +306,7 @@ TEXTS = {
     "app.state.skipped": "no hace falta",
     "app.state.failed": "falló",
     "app.cost.title": "Lo que costó",
-    "app.cost.total_html": "<strong>{spent}</strong> de un techo estimado de {ceiling} (con precios de lista; un pedido "
+    "app.cost.total_html": "<strong>{spent}</strong> de un tope estimado de {ceiling} (con precios de lista; un pedido "
                            "ya mandado se paga aunque se rechace su respuesta), en {seconds} s.",
     "app.frame.mention": "imagen {clock}",
     "app.frame.caption": "Minuto {clock}",
@@ -333,7 +332,7 @@ TEXTS = {
     "app.new.language": "Idioma del resultado",
     "app.new.meeting_language": "El de la reunión",
     "app.new.qa_hint": "(cada pregunta con su respuesta completa)",
-    "app.new.ceiling": "Techo de gasto estimado en dólares",
+    "app.new.ceiling": "Tope estimado de esta reunión, en dólares",
     "app.new.ceiling_hint": "(es una estimación con precios de lista: un pedido ya mandado se paga aunque se rechace "
                             "su respuesta, y la corrida se frena si una respuesta costó más de lo estimado)",
     "app.new.process": "Procesar",
@@ -457,15 +456,11 @@ TEXTS = {
     "app.request.qa_needs_speakers": "el registro de preguntas y respuestas necesita saber quién preguntó y quién "
                                      "respondió, y esta transcripción no dice quién habla (cada hora está sola en "
                                      "su renglón): elegí el formato resumen",
-    "app.request.bad_ceiling": "el techo de gasto tiene que ser un número de dólares mayor que 0 y hasta 5",
+    "app.request.bad_ceiling": "el tope de la reunión tiene que ser un número de dólares mayor que 0 y hasta 5",
     "app.request.project_not_text": "el nombre y el cliente son texto",
     "app.run.no_key": "no hay una clave de Gemini guardada: guardala en Ajustes",
     "app.run.no_key_for": "el resumen lo escribe un modelo de {provider} y no hay una clave de {provider} guardada: "
                           "guardala en Ajustes o elegí otro modelo",
-    "app.request.ceiling_too_low": "con {model} el techo tiene que ser de al menos US${needed:.2f}: dos intentos del "
-                                   "resumen en el peor caso, más la lectura de las imágenes",
-    "app.request.ceiling_out_of_reach": "el modelo elegido necesita un techo de US${needed:.2f}, más que el máximo de "
-                                        "US${top:.2f}: elegí otro modelo en Ajustes",
     "app.run.busy": "ya hay una reunión procesándose: esperá a que termine",
     "app.run.folder_taken": "ya hay una carpeta {folder} en el proyecto",
     "app.run.closed": "MeetingTool se cerró mientras la reunión se procesaba: no se agregó al proyecto",
@@ -528,7 +523,7 @@ TEXTS = {
     "js.state.done": "listo",
     "js.state.skipped": "no hace falta",
     "js.state.failed": "falló",
-    "js.spent": "Gastado: {spent} de un techo estimado de {ceiling} · {seconds} s",
+    "js.spent": "Gastado: {spent} de un tope estimado de {ceiling} · {seconds} s",
     "js.see_meeting": "Ver la reunión",
     "js.failed_at": "Falló en «{stage}»: {error}. La reunión no se agregó al proyecto y no quedó nada a medias.",
     "js.detail": "Detalle: {detail}",
@@ -595,9 +590,6 @@ TEXTS = {
         "falta confirmar en Ajustes que OpenAI no entrena con lo que enviás por tu suscripción de ChatGPT"),
     "app.run.not_paused": "esa reunión no está en pausa",
     "app.run.stopped": "la dejaste para después cuando se agotó el cupo de ChatGPT",
-    "app.run.key_over_ceiling": (
-        "con tu clave podía costar hasta US${worst:.2f}, y con US${spent:.2f} ya gastados pasaría el techo de"
-        " US${ceiling:.2f}"),
     "js.state.paused": "en pausa",
     "js.with_chatgpt": "con tu ChatGPT",
     "js.pause.title": "Se agotó el cupo de tu ChatGPT.",
@@ -685,4 +677,87 @@ TEXTS = {
     "js.images.confirm": (
         "¿Borrar las imágenes de {count} reuniones? Se liberan {mb} MB y no se pueden recuperar sin volver a "
         "procesarlas. Los Word, los resúmenes, las transcripciones y los videos quedan igual."),
+    # WI-3.0.0-4: the spending caps, what the month spent, and the question when a request could go over one.
+    "spending.bad_cap": "«{cap}» tiene que ser un número de dólares entre {least:.2f} y {top:.2f}",
+    "spending.unreadable": (
+        "no se puede leer el registro de lo gastado en el mes ({path}): sin él no se sabe cuánto queda de los "
+        "topes, así que no se envía nada pago[[: {detail}]]"),
+    "app.caps.title": "Topes de gasto",
+    "app.caps.hint": (
+        "Cuando algo podría pasar un tope, la aplicación frena y te pregunta. Valen para lo que se paga con "
+        "claves; tu suscripción de ChatGPT no suma."),
+    "app.caps.meeting": "Procesar una reunión",
+    "app.caps.meeting_hint": "Leer las imágenes y escribir el resumen.",
+    "app.caps.reviews": "Revisiones automáticas de una reunión",
+    "app.caps.reviews_hint": "Volver a mirar una parte del video sin preguntarte cada vez.",
+    "app.caps.project": "Un proyecto, por mes",
+    "app.caps.project_hint": "Todas sus reuniones, del día 1 al último.",
+    "app.caps.month": "Toda la aplicación, por mes",
+    "app.caps.month_hint": "Todos los proyectos juntos.",
+    "app.caps.save": "Guardar los topes",
+    "app.month.1": "enero",
+    "app.month.2": "febrero",
+    "app.month.3": "marzo",
+    "app.month.4": "abril",
+    "app.month.5": "mayo",
+    "app.month.6": "junio",
+    "app.month.7": "julio",
+    "app.month.8": "agosto",
+    "app.month.9": "septiembre",
+    "app.month.10": "octubre",
+    "app.month.11": "noviembre",
+    "app.month.12": "diciembre",
+    "app.month.title": "Gasto de {month} de {year}",
+    "app.month.total_html": "<strong>{spent}</strong> de {limit}",
+    "app.month.unknown": (
+        "De ese total, hasta {unknown} son pedidos que se enviaron y no se sabe si se cobraron: cuentan por lo "
+        "máximo que podían costar."),
+    "app.month.none": "Este mes todavía no se procesó ninguna reunión.",
+    "app.month.hint": (
+        "Una reunión que falla o que se descarta también cuenta: ya se pagó. Son estimaciones con precios de "
+        "lista; la factura del proveedor es la que vale."),
+    "app.month.col.project": "Proyecto",
+    "app.month.col.paid": "Reuniones pagas",
+    "app.month.col.subscription": "Solo ChatGPT",
+    "app.month.col.left": "Queda de su tope",
+    "app.month.over": "tope superado",
+    "app.month.all": "Total",
+    "app.new.spent_html": "En lo que va del mes, este proyecto gastó <strong>{spent}</strong> de {limit}.",
+    "app.cost.col.images": "Imágenes enviadas",
+    "app.cost.col.requests": "Pedidos",
+    "app.cost.free": "sin costo",
+    "js.cost.unknown": "desconocido",
+    "js.cost.and_unknown": "{known} + desconocido",
+    "app.cost.unknown_hint": (
+        "De los pedidos sin respuesta no se sabe si se cobraron. Para los topes cuentan lo máximo que podían "
+        "costar, {unknown}, para no pasarte sin saberlo."),
+    "app.cost.refused_hint": "Un pedido cuya respuesta se rechaza también se paga: por eso figura.",
+    "app.cost.before": "Además, intentos anteriores de esta reunión costaron {paid}.",
+    "app.cost.allowed": "Autorizaste gastar hasta {allowed}.",
+    "app.cost.refused": "rechazados: {count}",
+    "app.cost.unanswered": "sin respuesta: {count}",
+    "app.cost.failed": "con error: {count}",
+    "app.run.stopped_at_cap": "la dejaste para después cuando un pedido podía pasar un tope de gasto",
+    "js.cap.refused": "El intento anterior no sirvió y otro podría pasar el tope.",
+    "js.cap.next": "El próximo pedido a la IA podría pasar el tope.",
+    "js.cap.why": "Qué pasó con el anterior: {error}.",
+    "js.cap.spent.meeting": "Gastado en esta reunión",
+    "js.cap.spent.project": "Gastado este mes en el proyecto",
+    "js.cap.spent.month": "Gastado este mes en toda la aplicación",
+    "js.cap.limit.meeting": "Tope de esta reunión",
+    "js.cap.limit.project": "Tope del proyecto por mes",
+    "js.cap.limit.month": "Tope de toda la aplicación por mes",
+    "js.cap.worst": "Este pedido, como máximo",
+    "js.cap.worst_run": "Lo máximo que puede costar esta reunión",
+    "js.cap.total": "Sumaría hasta",
+    "js.cap.allow": "Autorizar este pedido (hasta {cost})",
+    "js.cap.waits": (
+        "Lo que la IA ya respondió bien queda guardado y no se vuelve a pagar. Si no contestás, espera: nunca "
+        "sigue sola."),
+    "js.cap.before": "Esta reunión podría pasar un tope del mes.",
+    "js.cap.nothing": "Todavía no se envió nada a la IA ni se gastó nada.",
+    "js.cap.allow_run": "Autorizar solo esta reunión",
+    "js.cap.lower": "Bajar el tope de esta reunión",
+    "js.cap.cancel": "Cancelar",
+    "js.cap.once": "Autorizar no cambia el tope: la próxima reunión vuelve a preguntar.",
 }

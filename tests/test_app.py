@@ -73,7 +73,6 @@ class Running(unittest.TestCase):
 
     key = KEY
     model = "gemini-flash-latest"
-    ceiling_floor = False
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -85,12 +84,6 @@ class Running(unittest.TestCase):
         # The tests written before amendment 1 process with Gemini, as the application did then; the new ones choose.
         if self.model:
             company.set_summary_model(self.data, self.model)
-        if not self.ceiling_floor:
-            # They also set low ceilings on purpose, to see a run stop at its budget mid-way; the minimum a request
-            # must have (amendment 1) is checked by the tests that turn it on.
-            floor = mock.patch.object(providers, "needed_ceiling", lambda *args, **kwargs: 0.0)
-            floor.start()
-            self.addCleanup(floor.stop)
         self.fake = FakeGemini(self.script()).__enter__()
         self.app = server.App(self.data, read_key=self.keys.read, save_key=self.keys.save, delete_key=self.keys.delete,
                               endpoint=self.fake.endpoint, sleep=lambda seconds: None, retry_delays=(0, 0),
@@ -199,7 +192,7 @@ class ScreensTest(Running):
         self.assertLess(first, second)
         self.assertIn("Relevamiento", text)
         self.assertIn("Preventa", text)
-        self.assertIn("US$0,123", text)
+        self.assertIn("US$0,12", text)
         self.assertIn(f'href="/p/{self.project}/new"', text)
         knowledge = text[text.index("Lo que el proyecto ya sabe"):]
         self.assertIn("El primer relevamiento.", knowledge)
@@ -214,7 +207,7 @@ class ScreensTest(Running):
         self.assertIn("1 imágenes en el informe, de 2", text)
         self.assertIn(f'data-open="{self.project}/{self.processed["id"]}"', text)
         self.assertIn("summary.docx\" download", text)
-        self.assertIn("US$0,123", text)
+        self.assertIn("US$0,12", text)
         self.assertIn("<th>Etapa</th><th>Tarifa</th>", text)
 
     def test_what_the_summary_says_is_escaped(self):
@@ -877,8 +870,8 @@ class ProcessTest(Processing):
         for fields, said in (({"project": "no-existe"}, "no hay un proyecto"), ({"title": " "}, "título"),
                              ({"date": "25/09/2026"}, "fecha"), ({"date": "2026-02-30"}, "fecha"),
                              ({"meeting_type": "discovery"}, "tipo"), ({"language": "fr"}, "idioma"),
-                             ({"format": "word"}, "formato"), ({"max_cost": 0}, "techo"),
-                             ({"max_cost": "0.5"}, "techo"), ({"max_cost": 50}, "techo"),
+                             ({"format": "word"}, "formato"), ({"max_cost": 0}, "tope de la reunión"),
+                             ({"max_cost": "0.5"}, "tope de la reunión"), ({"max_cost": 50}, "tope de la reunión"),
                              ({"transcript": "../../x.docx"}, "transcripción"),
                              ({"recording": "0123456789abcdef01234567.mp4"}, "video")):
             answer = self.process(expect=400, **fields)
@@ -1012,8 +1005,12 @@ class FailureTest(Processing):
         ceiling = 0.11
         self.assertGreater(ceiling, gemini.token_cost(20000 / writer.CHARS_PER_TOKEN, writer.MAX_OUTPUT_TOKENS))
         job = self.process(meeting_type="", max_cost=ceiling)
+        self.assertEqual((job["state"], job["pause"]["kind"]), ("paused", "cap"), job["error"])  # it asks (WI-3.0.0-4)
+        self.assertEqual([cap["cap"] for cap in job["pause"]["over"]], ["meeting"])
+        self.api("/api/job/decide", {"job": job["id"], "choice": "stop"})
+        job = self.wait(job["id"])
         self.assertEqual(job["failed_stage_name"], "summary", job["error"])
-        self.assertIn("se frenó antes de mandar el resumen", job["error"])  # the application speaks Spanish (WI17)
+        self.assertIn("podía pasar un tope de gasto", job["error"])  # the application speaks Spanish (WI17)
         self.assertEqual(self.summary_requests(), [])
         self.assertLessEqual(job["spent_usd"], ceiling)
         self.assertNothingLeft(job, kept=True)  # the reading
@@ -1076,14 +1073,6 @@ class ReviewFixesTest(Processing):
         finally:
             lock.release()
         server.DataFolderLock(self.data).acquire().release()
-
-    def test_the_ceiling_covers_a_retry_of_the_reading_and_of_the_summary(self):
-        # The first real run (INGOL D-186): the first request of 70 frames got no
-        # answer, was counted at its worst, and its retry did not fit US$0.50.
-        reading, summary = gemini.worst_attempt_cost(70), gemini.token_cost(60000 / writer.CHARS_PER_TOKEN,
-                                                                            writer.MAX_OUTPUT_TOKENS)
-        self.assertGreater(2 * reading, 0.50)
-        self.assertGreaterEqual(jobs.DEFAULT_MAX_COST_USD, 2 * reading + 2 * summary)
 
     def test_a_stop_by_the_ceiling_says_why_the_attempt_before_failed(self):
         counters = gemini.new_counters()

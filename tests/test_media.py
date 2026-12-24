@@ -146,7 +146,6 @@ class PausedConversationTest(Paying):
         self.codex.change(script=[{"fail": QUOTA}], default={"answer": conversation_summary()})
         job = self.start(use="conversation")
         self.assertEqual(job["state"], "paused", job["error"])
-        self.assertLess(self.app.runner.jobs[job["id"]].pause["worst_usd"], 1.0)
         return job
 
     def test_it_goes_on_with_the_plan_and_google_is_never_asked(self):

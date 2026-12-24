@@ -265,7 +265,7 @@ class PointerTest(Workspace):
         for error, stops in ((chatgpt.Unavailable("chatgpt.unavailable", reason=""), False),
                              (chatgpt.QuotaExhausted("chatgpt.quota"), True)):
             with self.subTest(stops=stops), mock.patch.object(gemini, "read_listed", side_effect=error):
-                again = (found, "", "", [path], (), None, None, 1.0)
+                again = (found, "", "", [path], (), None, gemini.new_counters(), 1.0)
                 if stops:
                     self.assertRaises(chatgpt.QuotaExhausted, gemini.reread_pointing, *again)
                 else:
@@ -282,7 +282,6 @@ class PointerTest(Workspace):
 class Paying(Processing):
     """A run paid some way with the subscription."""
     model = "gpt-6.1-sol"
-    ceiling_floor = True
     payment = "combined"
 
     def setUp(self):
@@ -302,7 +301,7 @@ class Paying(Processing):
         return {"openai": self.openai.endpoint}
 
     def start(self, **fields):
-        return self.process(max_cost=jobs.default_ceiling(self.data), **fields)
+        return self.process(**{"max_cost": 1.5} | fields)
 
     def costs(self, job):
         return {stage["name"]: (stage["cost_usd"], stage["subscription"]) for stage in job["stages"]}
@@ -368,7 +367,7 @@ class CombinedTest(Paying):
 
     def test_the_saved_meeting_says_the_summary_was_chatgpts(self):
         job = self.start()
-        self.assertIn("<td>con tu ChatGPT</td>", self.page(f"/p/{self.project}/m/{job['meeting']}"))
+        self.assertIn(">con tu ChatGPT</td>", self.page(f"/p/{self.project}/m/{job['meeting']}"))
 
     def test_codex_not_ready_stops_before_google_is_paid(self):
         self.codex.change(login="Not logged in")
@@ -420,12 +419,14 @@ class CombinedTest(Paying):
         self.assertEqual(failed["failed_stage_name"], "summary")
         self.assertNothingLeft(failed, kept=True)
 
-    def test_a_key_that_would_pass_the_ceiling_is_refused_and_the_run_goes_on_waiting(self):
-        job = self.paused(openai=OPENAI_KEY)
-        self.app.runner.jobs[job["id"]].request["max_cost"] = 0.10
-        answer = self.api("/api/job/decide", {"job": job["id"], "choice": "key"}, expect=400)
-        self.assertIn("techo", answer["error"])
-        self.assertEqual(self.app.runner.jobs[job["id"]].state, "paused")
+    def test_a_key_that_would_pass_the_cap_asks_before_it_is_used(self):
+        self.codex.change(script=[{"fail": QUOTA}])
+        self.keys.save(OPENAI_KEY, "VisualMeetingTool/openai")
+        job = self.start(max_cost=0.10)
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key"})
+        job = self.wait(job["id"])
+        self.assertEqual((job["state"], job["pause"]["kind"]), ("paused", "cap"))
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key"}, expect=400)  # not an answer to this question
         self.assertEqual(self.openai.requests, [])
         self.app.runner.close()  # closing the window ends the wait
         self.assertIn("MeetingTool se cerró", self.wait(job["id"])["error"])

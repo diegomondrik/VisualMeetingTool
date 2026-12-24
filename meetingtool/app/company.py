@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from meetingtool import disk, texts
+from meetingtool import disk, spending, texts
 from meetingtool.projects import store
 
 SETTINGS_NAME = "app-settings.json"
@@ -119,6 +119,21 @@ def set_payment(data_dir, value):
     if not isinstance(value, str) or value not in PAYMENTS:
         raise SettingsError("app.settings.unknown_payment", value=str(value)[:40])
     _change(data_dir, lambda settings: settings.update(payment=value))
+
+
+def caps(data_dir):
+    """The spending caps of Settings (WI-3.0.0-4); the owner's until others
+    are kept, or if what is kept is not valid."""
+    kept = _read(data_dir).get("caps")
+    try:
+        return spending.check_caps(kept if isinstance(kept, dict) else spending.CAPS)
+    except spending.SpendingError:
+        return dict(spending.CAPS)
+
+
+def set_caps(data_dir, values):
+    kept = spending.check_caps(values)
+    _change(data_dir, lambda settings: settings.update(caps=kept))
 
 
 def training_off(data_dir):

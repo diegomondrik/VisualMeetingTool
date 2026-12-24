@@ -1,0 +1,27 @@
+schema_version: "1"
+work_item: 01MAM965VF0WTVW9JW62CAP30G
+status: approved
+next_gate: reviews-then-approvals-then-integrate
+owner: "Carlos Diego Mondrik"
+executor: "Claude Code (construction role)"
+branch: "trabajo-4-control-de-gastos"
+steps:
+  - sketch-approved-by-the-owner
+  - implement
+  - independent-and-security-review
+evaluations:
+  - criterion: AC01
+    method: deterministic
+    control: tests.test_spending.CapsTest.
+  - criterion: AC02
+    method: deterministic
+    control: tests.test_spending.RecordTest, BeforeTest and DuringTest.
+  - criterion: AC03
+    method: deterministic
+    control: tests.test_spending.DuringTest and OptionalTest.
+  - criterion: AC04
+    method: deterministic
+    control: tests.test_spending.RecordTest, UnknownTest and SubscriptionTest.
+  - criterion: AC05
+    method: deterministic
+    control: tests.test_spending.DuringTest and UnknownTest, tests.test_app.ScreensTest and the tests check of the pull request.
