@@ -275,32 +275,13 @@ class DatedPricesTest(unittest.TestCase):
                                         lambda reply: "ok", 1.0, "x", (), lambda s: None, counters, 5.0)
                 self.assertAlmostEqual(counters["spent"], (100000 * price + 1000 * 2 * price / 0.4) / 1e6)
 
-    def test_a_runs_ceiling_counts_the_frames_at_the_price_of_the_day(self):
-        frames_then = gemini.worst_attempt_cost(providers.REFERENCE_FRAMES, day=self.AFTER)
-        self.assertAlmostEqual(frames_then, 2 * gemini.worst_attempt_cost(providers.REFERENCE_FRAMES, day=self.BEFORE))
-        for model_id in providers.MODELS:
-            with self.subTest(model=model_id):
-                self.assertGreaterEqual(providers.needed_ceiling(model_id, writer.MAX_OUTPUT_TOKENS, day=self.AFTER),
-                                        frames_then)
-        self.assertGreater(providers.needed_ceiling(gemini.MODEL, writer.MAX_OUTPUT_TOKENS, day=self.AFTER),
-                           providers.needed_ceiling(gemini.MODEL, writer.MAX_OUTPUT_TOKENS, day=self.BEFORE))
+    def test_reading_the_frames_is_estimated_at_the_price_of_the_day(self):
+        self.assertAlmostEqual(gemini.worst_attempt_cost(70, day=self.AFTER),
+                               2 * gemini.worst_attempt_cost(70, day=self.BEFORE))
 
 
 class CeilingTest(unittest.TestCase):
     DAY = datetime.date(2026, 11, 16)
-
-    def test_the_minimum_ceiling_covers_two_attempts_and_the_frames_and_is_never_under_the_owners_ceiling(self):
-        for model_id in providers.MODELS:
-            with self.subTest(model=model_id):
-                minimum = providers.minimum_ceiling(model_id, writer.MAX_OUTPUT_TOKENS, day=self.DAY)
-                needed = 2 * gemini.token_cost(providers.REFERENCE_INPUT_TOKENS, writer.MAX_OUTPUT_TOKENS,
-                                               providers.MODELS[model_id].prices, self.DAY) \
-                    + gemini.worst_attempt_cost(providers.REFERENCE_FRAMES, day=self.DAY)
-                self.assertGreaterEqual(minimum, needed)
-                self.assertLess(minimum - needed, 0.10 + 1e-9) if needed > 1.5 else self.assertEqual(minimum, 1.50)
-                self.assertAlmostEqual(minimum * 10, round(minimum * 10))
-        self.assertEqual(providers.minimum_ceiling("claude-opus-5-6", writer.MAX_OUTPUT_TOKENS, day=self.DAY), 1.80)
-        self.assertEqual(providers.minimum_ceiling("gpt-6.1-sol", writer.MAX_OUTPUT_TOKENS, day=self.DAY), 1.50)
 
     def test_the_summarys_own_ceiling_fits_two_attempts_of_each_model(self):
         self.assertEqual(providers.summary_ceiling("gemini-flash-latest", writer.MAX_OUTPUT_TOKENS, self.DAY), 0.50)

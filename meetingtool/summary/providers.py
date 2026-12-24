@@ -128,9 +128,6 @@ SUCCESSORS = {"claude-opus-5-5": "claude-opus-5-6", "claude-sonnet-5-5": "claude
 SHOWN_INPUT_TOKENS = 47000
 SHOWN_OUTPUT_TOKENS = 15000
 REFERENCE_INPUT_TOKENS = 60000
-REFERENCE_FRAMES = 70
-CEILING_FLOOR = 1.50  # the owner's ceiling of one meeting (3.0.0 proposal, P10)
-CEILING_TOP = 5.00
 
 
 def model(model_id):
@@ -147,22 +144,6 @@ def shown_cost(model_id, day=None):
     """The estimated cost of one summary of a meeting like the test one, in
     one attempt, at today's price (or `day`'s)."""
     return gemini.token_cost(SHOWN_INPUT_TOKENS, SHOWN_OUTPUT_TOKENS, model(model_id).prices, day)
-
-
-def needed_ceiling(model_id, max_output_tokens, with_frames=True, day=None):
-    """The least a run's ceiling may be with this model: two summary attempts
-    at the worst case of a request of REFERENCE_INPUT_TOKENS, plus reading
-    REFERENCE_FRAMES frames, rounded up to ten cents. A ceiling set under it
-    is refused before anything is spent."""
-    worst = gemini.token_cost(REFERENCE_INPUT_TOKENS, max_output_tokens, model(model_id).prices, day)
-    total = 2 * worst + (gemini.worst_attempt_cost(REFERENCE_FRAMES, day=day) if with_frames else 0.0)
-    return _tenths_up(total)
-
-
-def minimum_ceiling(model_id, max_output_tokens, with_frames=True, day=None):
-    """A run's ceiling by default: needed_ceiling, never under CEILING_FLOOR
-    (the owner's US$1.50 a meeting)."""
-    return max(CEILING_FLOOR, needed_ceiling(model_id, max_output_tokens, with_frames, day))
 
 
 def _tenths_up(amount):
@@ -208,9 +189,10 @@ def _from_openai(answer):
     if isinstance(usage, dict) and "input_tokens" in usage:
         details = usage.get("output_tokens_details")
         reasoning = details.get("reasoning_tokens", 0) if isinstance(details, dict) else 0
-        output = usage.get("output_tokens", 0)
+        output = usage.get("output_tokens")  # not a number: None, and its cost is not known (gemini._tokens)
+        whole = type(output) is int and type(reasoning) is int
         shaped["usageMetadata"] = {"promptTokenCount": usage.get("input_tokens", 0),
-                                   "candidatesTokenCount": max(0, output - reasoning),
+                                   "candidatesTokenCount": max(0, output - reasoning) if whole else None,
                                    "thoughtsTokenCount": reasoning}
     if answer.get("model"):
         shaped["modelVersion"] = answer["model"]
@@ -230,7 +212,7 @@ def _from_anthropic(answer):
     usage = answer.get("usage")
     if isinstance(usage, dict) and "input_tokens" in usage:
         shaped["usageMetadata"] = {"promptTokenCount": usage.get("input_tokens", 0),
-                                   "candidatesTokenCount": usage.get("output_tokens", 0), "thoughtsTokenCount": 0}
+                                   "candidatesTokenCount": usage.get("output_tokens"), "thoughtsTokenCount": 0}
     if answer.get("model"):
         shaped["modelVersion"] = answer["model"]
     return shaped

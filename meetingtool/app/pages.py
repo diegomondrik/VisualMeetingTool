@@ -13,7 +13,7 @@ import json
 import re
 from urllib.parse import quote
 
-from meetingtool import __version__, texts
+from meetingtool import __version__, spending, texts
 from meetingtool.app.jobs import NOTES_BY_LIMIT, STAGE_KEYS
 from meetingtool.projects.store import CONTEXT_LIMIT
 from meetingtool.summary import providers, writer
@@ -28,6 +28,9 @@ TYPE_KEYS = {"presale": "app.type.presale", "negotiation": "app.type.negotiation
 FORMAT_KEYS = {"summary": "app.format.summary", "qa": "app.format.qa"}
 STATE_KEYS = {"pending": "app.state.pending", "running": "app.state.running", "done": "app.state.done",
               "skipped": "app.state.skipped", "failed": "app.state.failed"}
+FAILED_KEYS = {"refused": "app.cost.refused", "unanswered": "app.cost.unanswered", "failed": "app.cost.failed"}
+MONTH_KEYS = ("app.month.1", "app.month.2", "app.month.3", "app.month.4", "app.month.5", "app.month.6", "app.month.7",
+              "app.month.8", "app.month.9", "app.month.10", "app.month.11", "app.month.12")
 LANGUAGE_KEYS = {"es": "app.language.es", "en": "app.language.en"}
 DROPPED_KEYS = {("index", True): "app.template.dropped_index_one", ("index", False): "app.template.dropped_index",
                 ("marker", True): "app.template.dropped_marker_one", ("marker", False): "app.template.dropped_marker"}
@@ -71,7 +74,9 @@ class View:
         return self.say(keys[value]) if value in keys else fallback
 
     def money(self, value):
-        text = f"US${value:,.3f}"
+        if 0 < value < 0.005:
+            return "<" + self.money(0.01)
+        text = f"US${value:,.2f}"
         if self.language == "es":
             text = text.replace(",", "_").replace(".", ",").replace("_", ".")
         return text
@@ -234,7 +239,9 @@ def _result_cells(view, result):
     if not result:
         return "<td>—</td><td>—</td>"
     run = result.get("run") or {}
-    cost = view.money(run["cost_usd"]) if isinstance(run.get("cost_usd"), (int, float)) else "—"
+    cost = "—"
+    if isinstance(run.get("cost_usd"), (int, float)):
+        cost = e(_known(view, {name: run[name] for name in ("cost_usd", "unknown_usd") if spending.amount(run.get(name))}))
     return f"<td>{e(view.name(FORMAT_KEYS, result['format']))}</td><td>{cost}</td>"
 
 
@@ -268,7 +275,8 @@ def _kept_block(view, project, kept):
     rows = "".join(
         f'<tr><td>{e(k["date"])}</td><td>{e(k["title"])}</td><td>{e(view.name(FORMAT_KEYS, k["format"]))}'
         f'{" · " + view.t("app.use.conversation") if k.get("use") == "conversation" else ""}</td>'
-        f'<td>{e(view.name(STAGE_KEYS, k["failed_stage"]))}</td><td>{view.money(k["paid_usd"])}</td>'
+        f'<td>{e(view.name(STAGE_KEYS, k["failed_stage"]))}</td>'
+        f'<td>{e(_known(view, {"cost_usd": k["paid_usd"], "unknown_usd": k["unknown_usd"]}))}</td>'
         f'<td><form data-api="/api/kept/discard" data-confirm="{view.t("app.kept.confirm", title=k["title"])}">'
         f'<input type="hidden" name="project" value="{e(project["id"])}">'
         f'<input type="hidden" name="run" value="{e(k["run"])}">'
@@ -390,20 +398,118 @@ def stage_label(view, stage):
     return view.say(STAGE_KEYS[name]) if name in STAGE_KEYS else str(stage.get("label", name or ""))
 
 
+def _known(view, stage):
+    """What a stage, or a run, cost; what is not known is said, never shown
+    as nothing."""
+    cost, unknown = float(stage.get("cost_usd", 0)), float(stage.get("unknown_usd", 0))
+    known = max(0.0, cost - unknown)
+    if not unknown:
+        return view.money(cost)
+    return view.say("js.cost.and_unknown", known=view.money(known)) if known >= 0.005 else view.say("js.cost.unknown")
+
+
+def _duration(seconds):
+    seconds = round(float(seconds))
+    return f"{seconds // 60} min {seconds % 60} s" if seconds >= 60 else f"{seconds} s"
+
+
+def _stage_row(view, stage):
+    """What a stage sent, how many requests it made and what it cost; a run
+    of an earlier version did not count them."""
+    counted, asked = "attempts" in stage, stage.get("attempts", 0)
+    failed = ", ".join(view.say(key, count=stage[name]) for name, key in FAILED_KEYS.items() if stage.get(name))
+    cost = (view.say("js.with_chatgpt") if stage.get("subscription") else
+            view.say("app.cost.free") if counted and not asked else _known(view, stage))
+    ran = stage.get("state") not in ("skipped", "pending")
+    return (stage_label(view, stage), str(stage.get("images") or "—"),
+            (f"{asked} ({failed})" if failed else str(asked)) if asked else "—",
+            _duration(stage.get("seconds", 0)) if ran else view.name(STATE_KEYS, stage.get("state")),
+            cost if ran else "—")
+
+
+def _table(heads, rows, total=None):
+    """A table whose first column names each row and the others are amounts;
+    on a narrow screen each row becomes a block, with its heads inside."""
+    def line(cells, mark=""):
+        return f"<tr{mark}>" + "".join(
+            f"<td{' class=number' if at else ''} data-head=\"{e(heads[at])}\">{e(cell)}</td>"
+            for at, cell in enumerate(cells)) + "</tr>"
+
+    return ("<table class=\"list amounts\"><tr>" + "".join(f"<th{' class=number' if at else ''}>{e(head)}</th>"
+                                                          for at, head in enumerate(heads)) + "</tr>"
+            + "".join(map(line, rows)) + (line(total, " class=\"total\"") if total else "") + "</table>")
+
+
 def _cost_block(view, run):
     if not run:
         return ""
-    stages = "".join(
-        f"<tr><td>{e(stage_label(view, stage))}</td><td>{e(view.name(STATE_KEYS, stage.get('state'), ''))}</td>"
-        f"<td>{float(stage.get('seconds', 0)):.0f} s</td><td>"
-        f"{view.t('js.with_chatgpt') if stage.get('subscription') else view.money(float(stage.get('cost_usd', 0)))}</td></tr>"
-        for stage in run.get("stages", []) if isinstance(stage, dict))
-    total = view.markup("app.cost.total_html", spent=view.money(float(run.get("cost_usd", 0))),
+    stages = [stage for stage in run.get("stages", []) if isinstance(stage, dict)]
+    notes = []
+    if any(stage.get("refused") and not stage.get("subscription") for stage in stages):
+        notes.append(view.t("app.cost.refused_hint"))
+    if run.get("unknown_usd"):
+        notes.append(view.t("app.cost.unknown_hint", unknown=view.money(float(run["unknown_usd"]))))
+    if run.get("paid_before_usd"):
+        notes.append(view.t("app.cost.before", paid=view.money(float(run["paid_before_usd"]))))
+    if run.get("unknown_before_usd"):
+        notes.append(view.t("app.cost.unknown_before", unknown=view.money(float(run["unknown_before_usd"]))))
+    if float(run.get("allowed_usd", 0)) > float(run.get("max_cost_usd", 0)):
+        notes.append(view.t("app.cost.allowed", allowed=view.money(float(run["allowed_usd"]))))
+    total = view.markup("app.cost.total_html", spent=_known(view, run),
                         ceiling=view.money(float(run.get("max_cost_usd", 0))),
                         seconds=f"{float(run.get('seconds', 0)):.0f}")
     return (f"<section class=\"card\"><h2>{view.t('app.cost.title')}</h2><p>{total}</p>"
-            f"<table class=\"list\"><tr><th>{view.t('app.col.stage')}</th><th>{view.t('app.col.state')}</th>"
-            f"<th>{view.t('app.col.time')}</th><th>{view.t('app.col.cost')}</th></tr>{stages}</table></section>")
+            + _table([view.say(key) for key in ("app.col.stage", "app.cost.col.images", "app.cost.col.requests",
+                                                "app.col.time", "app.col.cost")],
+                     [_stage_row(view, stage) for stage in stages])
+            + "".join(f"<p class=\"hint\">{note}</p>" for note in notes) + "</section>")
+
+
+def _caps_block(view, caps, problem=None):
+    rows = "".join(
+        f"<label class=\"cap\"><b>{view.t(key)}</b><span>US$ <input name=\"{name}\" type=\"number\" required "
+        f"min=\"{0.01 if name == 'meeting' else 0}\" max=\"{spending.CAP_TOP[name]:.0f}\" step=\"0.01\" "
+        f"value=\"{caps[name]:.2f}\"></span><span class=\"hint\">{view.t(hint)}</span></label>"
+        for name, key, hint in (("meeting", "app.caps.meeting", "app.caps.meeting_hint"),
+                                ("reviews", "app.caps.reviews", "app.caps.reviews_hint"),
+                                ("project", "app.caps.project", "app.caps.project_hint"),
+                                ("month", "app.caps.month", "app.caps.month_hint")))
+    return (f"<section class=\"card\"><h2>{view.t('app.caps.title')}</h2><p class=\"hint\">{view.t('app.caps.hint')}</p>"
+            + (f"<p class=\"bad\">{e(problem.text(view.language))}</p>" if problem is not None else "") +
+            f"<form data-api=\"/api/caps\" data-then=\"reload\">{rows}"
+            f"<button type=\"submit\">{view.t('app.caps.save')}</button>"
+            "<p class=\"message\" role=\"status\"></p></form></section>")
+
+
+def _month_block(view, caps, month):
+    """`month` is {"month": "YYYY-MM", "projects": [(name, what it spent)]},
+    or {"problem": why it cannot be read}."""
+    year, number = month["month"].split("-")
+    title = view.t("app.month.title", month=view.say(MONTH_KEYS[int(number) - 1]), year=year)
+    if month.get("problem"):
+        body = f"<p class=\"bad\">{e(month['problem'])}</p>"
+    elif not month["projects"]:
+        body = f"<p>{view.t('app.month.none')}</p>"
+    else:
+        def left(cap, spent):
+            return view.money(cap - spent) if spent <= cap else view.say("app.month.over")
+
+        lines = [line for _, line in month["projects"]]
+        spent, unknown = (sum(line[name] for line in lines) for name in ("spent", "unknown"))
+        body = (f"<p>{view.markup('app.month.total_html', spent=view.money(spent), limit=view.money(caps['month']))}</p>"
+                f"<progress max=\"{max(caps['month'], 0.01):.2f}\" value=\"{min(spent, caps['month']):.2f}\" "
+                f"aria-label=\"{title}\"></progress>"
+                + _table([view.say(key) for key in ("app.month.col.project", "app.month.col.paid",
+                                                    "app.month.col.subscription", "app.col.cost", "app.month.col.left")],
+                         [(name, line["paid"] or "—", line["subscription"] or "—",
+                           view.money(line["spent"]) if line["spent"] else view.say("app.cost.free"),
+                           left(caps["project"], line["spent"])) for name, line in month["projects"]],
+                         (view.say("app.month.all"), sum(line["paid"] for line in lines) or "—",
+                          sum(line["subscription"] for line in lines) or "—", view.money(spent),
+                          left(caps["month"], spent)))
+                + (f"<p>{view.t('app.month.unknown', unknown=view.money(unknown))}</p>" if unknown else "")
+                + f"<p class=\"hint\">{view.t('app.month.hint')}</p>")
+    return f"<section class=\"card\"><h2>{title}</h2>{body}</section>"
 
 
 def project_crumbs(view, project):
@@ -464,7 +570,10 @@ def _use_choices(view):
             ("conversation", "", "app.use.conversation", "app.use.conversation_what")))
 
 
-def new_meeting_page(view, project, meeting_types, languages, max_cost):
+def new_meeting_page(view, project, meeting_types, languages, caps, spent):
+    """`spent` is what the project spent this month, or why it is not known."""
+    so_far = (f"<p class=\"bad\">{e(spent)}</p>" if isinstance(spent, str) else
+              f"<p>{view.markup('app.new.spent_html', spent=view.money(spent), limit=view.money(caps['project']))}</p>")
     pid = e(project["id"])
     types = "".join(f'<option value="{e(t)}">{e(view.name(TYPE_KEYS, t, t))}</option>' for t in meeting_types)
     langs = "".join(f'<option value="{e(code)}">{e(view.name(LANGUAGE_KEYS, code, code))}</option>'
@@ -499,8 +608,9 @@ def new_meeting_page(view, project, meeting_types, languages, max_cost):
             "<input name=\"notes\" type=\"file\" accept=\".docx,.txt\"></label>"
             f"<label>{view.t('app.new.notes_by')} <input name=\"notes_by\" maxlength=\"{NOTES_BY_LIMIT}\">"
             "</label></fieldset>"
-            f"<label>{view.t('app.new.ceiling')} <input name=\"max_cost\" type=\"number\" min=\"0.01\" max=\"5\" "
-            f"step=\"0.01\" value=\"{max_cost:.2f}\" required> <small>{view.t('app.new.ceiling_hint')}</small></label>"
+            f"<label>{view.t('app.new.ceiling')} <input name=\"max_cost\" type=\"number\" min=\"0.01\" "
+            f"max=\"{spending.CAP_TOP['meeting']:.0f}\" step=\"0.01\" value=\"{caps['meeting']:.2f}\" required> "
+            f"<small>{view.t('app.new.ceiling_hint')}</small></label>{so_far}"
             f"<p data-use=\"screen\">{view.markup('app.new.sent_screen_html')}</p>"
             f"<p data-use=\"conversation\" hidden>{view.markup('app.new.sent_conversation_html')}</p>"
             f"<button type=\"submit\">{view.t('app.new.process')}</button><p class=\"message\" role=\"status\"></p>"
@@ -663,7 +773,7 @@ def _key_block(view, provider, length):
 
 
 def settings_page(view, key_lengths, company, template_info=None, template_problem="", chosen_model=None,
-                  payment=None):
+                  payment=None, caps=None, month=None, caps_problem=None):
     """`key_lengths` is each provider's saved key length (0 for none), by
     provider name; a number alone is Gemini's (as before amendment 1)."""
     if not isinstance(key_lengths, dict):
@@ -684,6 +794,8 @@ def settings_page(view, key_lengths, company, template_info=None, template_probl
             + _language_block(view) + _company_block(view, company)
             + _payment_block(view, way) + (_chatgpt_block(view, payment) if way != "keys" else "")
             + _model_block(view, chosen_model or providers.DEFAULT_MODEL, way)
+            + _caps_block(view, caps or spending.CAPS, caps_problem)
+            + _month_block(view, caps or spending.CAPS, month or {"month": spending.this_month(), "projects": []})
             + f"<section class=\"card\"><h2>{view.t('app.key.title')}</h2>"
             f"<p class=\"hint\">{view.t(KEYS_INTRO[way])}</p>{keys}"
             + f"</section><section class=\"card\"><h2>{view.t('app.template.title')}</h2>"

@@ -7,13 +7,12 @@ names are the ones the installer and the window use. They read files; nothing is
 """
 
 import html
-import inspect
 import re
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
-from meetingtool import texts
+from meetingtool import spending, texts
 from meetingtool.app import company, jobs, media, server, window
 from meetingtool.projects import store
 
@@ -26,7 +25,7 @@ SOURCE = MANUAL.read_text(encoding="utf-8")
 UI_NAMES = (
     "Projects", "Settings", "New project", "Create the project", "Name", "Client", "New meeting", "Title", "Date",
     "Transcript", "Video", "Meeting type", "No type", "Language of the result", "The meeting's",
-    "Estimated spending ceiling in dollars", "Process", "Summary", "Questions and answers", "Processing",
+    "This meeting's estimated cap, in dollars", "Process", "Summary", "Questions and answers", "Processing",
     "Frames of the video", "Reading of the frames", "Word report", "Saving the meeting in the project",
     "Open the Word report", "What the project already knows", "Kept from runs that failed", "Discard",
     "Language of the application", "Company", "Keys", "New key", "Save the key", "Delete the key",
@@ -116,7 +115,7 @@ class StructureTest(unittest.TestCase):
             self.assertIn(html.unescape(title), html.unescape(contents))
 
     def test_it_covers_what_a_person_installing_it_for_the_first_time_has_to_do(self):
-        for needle in ("Installing", "Gemini key", "OpenAI API key", "Your first meeting", "Cost and the spending ceiling",
+        for needle in ("Installing", "Gemini key", "OpenAI API key", "Your first meeting", "Cost and the spending caps",
                        "Where your files are", "Privacy", "Updating and uninstalling", "Troubleshooting",
                        "Run anyway", "WebView2", "Credential Manager"):
             self.assertIn(needle, VISIBLE)
@@ -144,14 +143,13 @@ class ItIsTrueTest(unittest.TestCase):
             self.assertEqual(text, catalogue[key], key)
 
     def test_the_numbers_it_gives_are_the_code_s(self):
-        self.assertEqual(f"US${jobs.DEFAULT_MAX_COST_USD:.2f}", "US$1.50")
-        self.assertIn("US$1.50", VISIBLE)
+        for name, shown in (("meeting", "US$1.50"), ("reviews", "US$0.50"), ("project", "US$25"), ("month", "US$100")):
+            self.assertEqual(spending.CAPS[name], float(shown[3:]))
+            self.assertIn(f"({shown}", VISIBLE)
         limits = server.UPLOAD_LIMITS
         self.assertIn(f"Up to {limits['transcript'] // 1_000_000} MB", VISIBLE)
         self.assertIn("up to 1 MB", VISIBLE)  # the logo
-        limit = re.search(r"0 < max_cost <= (\d+)", inspect.getsource(jobs.check_request)).group(1)
-        self.assertIn(f"above 0 and up to {limit}", VISIBLE)
-        self.assertIn(f'max=\\"{limit}\\"', (ROOT / "meetingtool" / "app" / "pages.py").read_text(encoding="utf-8"))
+        self.assertIn(f"above 0 and up to {spending.CAP_TOP['meeting']:.0f}", VISIBLE)
         self.assertEqual(company.LOGO_LIMIT, 1024 * 1024)
 
     def test_the_files_it_accepts_are_the_ones_the_program_accepts(self):
@@ -175,11 +173,10 @@ class ItIsTrueTest(unittest.TestCase):
 
     def test_it_does_not_promise_what_the_program_does_not_do(self):
         # No price is quoted: the program works from list prices that Google can change.
-        self.assertNotRegex(VISIBLE, r"US\$\s*0\.\d")
+        self.assertEqual(re.findall(r"US\$\s*0\.\d+", VISIBLE), ["US$0.50"])  # a cap, not a price
         # The ceiling is an estimate (WI28), and the manual calls it so.
         self.assertIn("not a guarantee", VISIBLE)
-        self.assertIn("estimated ceiling", VISIBLE)
-        self.assertEqual(jobs.DEFAULT_MAX_COST_USD, 1.5)
+        self.assertIn("estimated cap", VISIBLE)
 
 
 if __name__ == "__main__":

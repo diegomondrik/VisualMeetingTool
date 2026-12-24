@@ -81,6 +81,7 @@ PROMPT_TOKENS = 1000
 RETRY_DELAYS = (30.0, 60.0)
 # 529: Anthropic's "overloaded"; 502 and 504: a gateway in between (the independent review of WI-2.0.0).
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504, 529})
+UNKNOWN_STATUS = frozenset({502, 504})  # a gateway gave up waiting: the service may have answered, and billed
 TIMEOUT = 300
 OUTPUT_NAME = "frames_read.md"
 # Where the accepted answers of paid requests are kept, by fingerprint (see call_checked).
@@ -238,8 +239,14 @@ def post_generate(url, key, payload, headers=None):
 
 def new_counters():
     """What a run has done, shared by its stages; "overrun" is None until an
-    answer cost more than its estimate (see call_checked)."""
-    return {"attempts": 0, "input": 0, "output": 0, "thinking": 0, "spent": 0.0, "models": set(), "overrun": None}
+    answer cost more than its estimate (see call_checked). "refused",
+    "unanswered" and "failed" are the attempts whose answer was not accepted,
+    had none (or did not say what it used), or was an error; "unknown" is the
+    part of "spent" that is the most those unanswered could cost. "meter" is
+    the application's (meetingtool.spending.Meter), which asks the person
+    before a cap is passed; without one, a run stops at its budget."""
+    return {"attempts": 0, "input": 0, "output": 0, "thinking": 0, "spent": 0.0, "models": set(), "overrun": None,
+            "images": 0, "refused": 0, "unanswered": 0, "failed": 0, "unknown": 0.0, "meter": None}
 
 
 def stop_for_estimate(counters, unsent, refused=""):
@@ -267,6 +274,15 @@ def fingerprint(url, payload):
     return hashlib.sha256(f"{model}\n{sent}".encode("utf-8")).hexdigest()
 
 
+def _tokens(usage):
+    """The tokens an answer says it used (sent, written, thought), or None
+    when it does not say it with whole numbers that make sense."""
+    if not isinstance(usage, dict) or "promptTokenCount" not in usage:
+        return None
+    counts = [usage.get(name, 0) for name in ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount")]
+    return counts if all(type(count) is int and 0 <= count < 10 ** 9 for count in counts) else None
+
+
 def _kept_answer(path, check):
     """check() of the answer kept at path, or None if there is none or it no
     longer passes the check."""
@@ -279,7 +295,7 @@ def _kept_answer(path, check):
 
 
 def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, counters, max_cost_usd, revise=None,
-                 keep=None, provider=None, prices=PRICES, check_kept=None, channel=None):
+                 keep=None, provider=None, prices=PRICES, check_kept=None, channel=None, optional=False):
     """Send one request and return check(answer), within the budget and after
     the allowed retries: an answer check refuses is retried once; a busy,
     rate-limited or unanswered request twice, after the given pauses; any
@@ -304,7 +320,12 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
     before anything reads it; `prices` are that model's.
 
     With `channel` (meetingtool.channels), the request goes through it, with
-    no key and at no cost: `url`, `key`, `worst` and `prices` are not used."""
+    no key and at no cost: `url`, `key`, `worst` and `prices` are not used.
+
+    With a meter in `counters`, every paid attempt is written down in the
+    month's record before it is sent, and one that could go over a cap waits
+    for the person; `max_cost_usd` then only stops an `optional` request,
+    which is given up and never asked for."""
     if channel is not None:
         url, worst, prices = channel.url, 0.0, FREE
     kept = Path(keep) / f"{fingerprint(url, payload)}.json" if keep is not None else None
@@ -316,14 +337,20 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
     incomplete_retried = False
     refused = ""  # why the answer before was refused, so a stop by the budget says it (INGOL D-181's run)
     what = what if isinstance(what, texts.Message) else texts.External(what)
+    why = ""  # the same, for the question of the meter
     delays = list(retry_delays)
+    meter = counters["meter"] if channel is None else None
+    images = sum("inline_data" in part for content in payload.get("contents", ()) for part in content["parts"])
     while True:
         if counters["overrun"] is not None:
             stop_for_estimate(counters, texts.Message("gemini.estimate_short.before", what=what), refused)
-        if counters["spent"] + worst > max_cost_usd:
+        if (meter is None or optional) and counters["spent"] + worst > max_cost_usd:
             raise ReadingError("gemini.over_budget", what=what, worst=float(worst), spent=float(counters["spent"]),
                                budget=float(max_cost_usd), refused=refused)
+        reserved = meter.reserve(counters["spent"], worst, what, why) if meter is not None else None
         counters["attempts"] += 1
+        counters["images"] += images
+        known = 0.0  # what this attempt cost; None when it cannot be known
         if channel is not None:
             status, answer, reason = channel.post(payload)
         else:
@@ -332,32 +359,43 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
         if status == 200 and provider is not None:
             answer = provider.normalize(answer)
         if status is None:
-            counters["spent"] += worst  # no answer: it may have been billed in full
-            refused = texts.Message("gemini.before.no_answer", reason=reason)
+            known = None  # no answer: it may have been billed in full
+            refused, why = texts.Message("gemini.before.no_answer", reason=reason), reason
         if status == 200:
-            usage = answer.get("usageMetadata") if isinstance(answer, dict) else None
-            if isinstance(usage, dict) and "promptTokenCount" in usage:
-                counters["input"] += usage.get("promptTokenCount", 0)
-                counters["output"] += usage.get("candidatesTokenCount", 0)
-                counters["thinking"] += usage.get("thoughtsTokenCount", 0)
-                cost = token_cost(usage.get("promptTokenCount", 0),
-                                  usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0), prices)
-                counters["spent"] += cost
+            tokens = _tokens(answer.get("usageMetadata") if isinstance(answer, dict) else None)
+            if tokens is not None:
+                sent, written, thought = tokens
+                counters["input"] += sent
+                counters["output"] += written
+                counters["thinking"] += thought
+                known = cost = token_cost(sent, written + thought, prices)
                 # No tolerance: `worst` and the cost come from the same formula, so an answer that reached
                 # its estimate exactly is not an overrun, and one token more is.
                 if cost > worst and counters["overrun"] is None:
                     counters["overrun"] = {"what": what, "estimated": float(worst), "cost": float(cost)}
             else:
-                counters["spent"] += worst  # an answer with no usage is counted at its maximum
+                known = None if channel is None else 0.0  # with no usage it is counted at its maximum
             if isinstance(answer, dict) and answer.get("modelVersion"):
                 counters["models"].add(str(answer["modelVersion"]))
+        elif channel is None and status in UNKNOWN_STATUS:
+            known = None
+        counters["spent"] += worst if known is None else known
+        if known is None:
+            counters["unanswered"] += 1
+            counters["unknown"] += worst
+        elif status != 200:
+            counters["failed"] += 1
+        if reserved is not None and known is not None:
+            meter.settle(reserved, known)
+        if status == 200:
             try:
                 value = check(answer)
             except ReadingError as error:
+                counters["refused"] += known is not None
                 if incomplete_retried:
                     raise
                 incomplete_retried = True
-                refused = texts.Message("gemini.before.refused", error=error.message)
+                refused, why = texts.Message("gemini.before.refused", error=error.message), error.message
                 if revise is not None:
                     payload = revise(payload, error)
                 continue
@@ -394,14 +432,14 @@ def model_url(endpoint, model):
 
 
 def _read_chunk(url, key, frames, first, retry_delays, sleep, counters, max_cost_usd,
-                max_output_tokens=None, keep=None, channel=None):
+                max_output_tokens=None, keep=None, channel=None, optional=False):
     """The checked text for one chunk, after the allowed retries and within the budget."""
     max_output_tokens = max_output_tokens or listed_output_tokens(len(frames))
     return call_checked(url, key, _payload(frames, first, max_output_tokens),
                         lambda answer: check_answer(answer, first, len(frames)),
                         worst_attempt_cost(len(frames), max_output_tokens),
                         texts.Message("gemini.what.frames", first=first, last=first + len(frames) - 1),
-                        retry_delays, sleep, counters, max_cost_usd, keep=keep, channel=channel)
+                        retry_delays, sleep, counters, max_cost_usd, keep=keep, channel=channel, optional=optional)
 
 
 def split_blocks(text):
@@ -429,6 +467,8 @@ def reread_pointing(readings, url, key, paths, retry_delays, sleep, counters, ma
     if not pointing:
         return readings
     readings = dict(readings)
+    if counters["meter"] is not None and channel is None:
+        max_cost_usd = counters["meter"].room(counters["spent"])
     if reserve is not None:
         max_cost_usd -= reserve({name: block + "x" * REPAIRED_CHARS if points(block) else block
                                  for name, block in readings.items()})
@@ -437,7 +477,7 @@ def reread_pointing(readings, url, key, paths, retry_delays, sleep, counters, ma
         chunk = pointing[start:start + REPAIR_CHUNK]
         try:
             again = read_listed(url, key, chunk, retry_delays, sleep, counters, max_cost_usd, keep=keep,
-                                channel=channel)
+                                channel=channel, optional=True)
         except (ReadingError, chatgpt.Unavailable):  # a quota that ran out does pause the run
             break
         readings.update({name: _BLOCK.sub(f"[FRAME {numbers[name]}]", block, count=1)
@@ -446,7 +486,7 @@ def reread_pointing(readings, url, key, paths, retry_delays, sleep, counters, ma
 
 
 def read_listed(url, key, frames, retry_delays, sleep, counters, max_cost_usd, chunk_size=CHUNK_SIZE, keep=None,
-                channel=None):
+                channel=None, optional=False):
     """What each of `frames` shows, as {name: its [FRAME n] block}, reading
     only those frames, each chunk checked and within the budget as
     read_frames does (the question-and-answer register reads only the frames
@@ -455,7 +495,7 @@ def read_listed(url, key, frames, retry_delays, sleep, counters, max_cost_usd, c
     for start in range(0, len(frames), chunk_size):
         chunk = frames[start:start + chunk_size]
         text = _read_chunk(url, key, chunk, start + 1, retry_delays, sleep, counters, max_cost_usd,
-                           listed_output_tokens(len(chunk)), keep=keep, channel=channel)
+                           listed_output_tokens(len(chunk)), keep=keep, channel=channel, optional=optional)
         blocks = split_blocks(text)
         for offset, path in enumerate(chunk):
             readings[path.name] = blocks[start + 1 + offset]

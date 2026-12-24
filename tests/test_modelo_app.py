@@ -20,7 +20,6 @@ OPENAI_KEY = "sk-" + "t3st" * 10
 
 class ModelSettingsTest(Running):
     model = None  # the application as it is installed: nothing chosen yet
-    ceiling_floor = True
 
     def test_sol_is_chosen_by_default_and_the_claude_models_are_marked_untested(self):
         self.assertEqual(company.summary_model(self.data), "gpt-6.1-sol")
@@ -47,16 +46,15 @@ class ModelSettingsTest(Running):
         (self.data / company.SETTINGS_NAME).write_text('{"summary_model": "gpt-9"}', encoding="utf-8")
         self.assertEqual(company.summary_model(self.data), providers.DEFAULT_MODEL)
 
-    def test_a_new_meeting_starts_with_the_ceiling_the_chosen_model_needs(self):
+    def test_a_new_meeting_starts_with_the_cap_of_settings_whatever_the_model(self):
         project = self.new_project()
+        self.api("/api/summary-model", {"model": "claude-opus-5-6"})
         self.assertIn('name="max_cost" type="number" min="0.01" max="5" step="0.01" value="1.50"',
                       self.page(f"/p/{project}/new"))
-        self.api("/api/summary-model", {"model": "claude-opus-5-6"})
-        self.assertIn('value="1.80"', self.page(f"/p/{project}/new"))
 
 
 def text_money(value):
-    return f"US${value:,.3f}".replace(",", "_").replace(".", ",").replace("_", ".")
+    return f"US${value:,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
 
 
 class ProviderKeysTest(Running):
@@ -84,7 +82,6 @@ class ProviderKeysTest(Running):
 
 class SolRun(Processing):
     model = "gpt-6.1-sol"
-    ceiling_floor = True
 
     def setUp(self):
         self.openai = FakeProvider("/v1/responses", lambda body: openai_answer(
@@ -102,7 +99,7 @@ class SolRun(Processing):
 
 class SolRunTest(SolRun):
     def test_the_frames_go_to_gemini_and_the_summary_to_sol_with_its_own_key(self):
-        job = self.process(max_cost=jobs.default_ceiling(self.data))
+        job = self.process(max_cost=1.5)
         self.assertEqual(job["state"], "done", job["error"])
         self.assertTrue(all(request["images"] for request in self.fake.requests))  # Gemini read the frames only
         self.assertEqual(len(self.openai.requests), 1)
@@ -115,14 +112,17 @@ class SolRunTest(SolRun):
 
     def test_without_the_openai_key_nothing_is_sent(self):
         self.keys.delete("VisualMeetingTool/openai")
-        answer = self.process(expect=400, max_cost=jobs.default_ceiling(self.data))
+        answer = self.process(expect=400, max_cost=1.5)
         self.assertIn("no hay una clave de OpenAI guardada", answer["error"])
         self.assertEqual((self.fake.requests, self.openai.requests), ([], []))
 
-    def test_a_ceiling_under_what_the_model_needs_is_refused_saying_the_minimum(self):
-        answer = self.process(expect=400, max_cost=0.5)
-        self.assertIn("con GPT-6.1 Sol el techo tiene que ser de al menos US$1,00", answer["error"])
-        self.assertEqual((self.fake.requests, self.openai.requests), ([], []))
+    def test_a_cap_the_summary_does_not_fit_asks_before_the_summary_is_sent(self):
+        job = self.process(max_cost=0.2)
+        self.assertEqual((job["state"], job["pause"]["kind"]), ("paused", "cap"), job["error"])
+        self.assertEqual(self.openai.requests, [])
+        self.api("/api/job/decide", {"job": job["id"], "choice": "allow", "question": job["pause"]["id"]})
+        self.assertEqual(self.wait(job["id"])["state"], "done")
+        self.assertEqual(len(self.openai.requests), 1)
 
 
 def job_models(test, job):

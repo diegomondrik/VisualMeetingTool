@@ -19,7 +19,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from meetingtool import disk, texts
+from meetingtool import disk, spending, texts
 from meetingtool.projects import store
 
 SETTINGS_NAME = "app-settings.json"
@@ -51,16 +51,39 @@ def _read(data_dir):
     return data if isinstance(data, dict) else {}
 
 
+def _readable(data_dir):
+    """False if there are settings and they cannot be read."""
+    try:
+        return isinstance(json.loads((Path(data_dir) / SETTINGS_NAME).read_text(encoding="utf-8")), dict)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def caps_problem(data_dir):
+    """Why nothing is paid until the caps are saved again, or None."""
+    try:
+        caps(data_dir, paying=True)
+    except SettingsError as error:
+        return error
+
+
 def _write(data_dir, settings):
     folder = store.check_data_dir(Path(data_dir))
     disk.write_text(folder / SETTINGS_NAME, json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
 
 
-def _change(data_dir, change):
+def _change(data_dir, change, repair=False):
     """Read the settings, change them and write them back holding the data
-    folder's lock, so two changes at once keep both (WI20, R01)."""
+    folder's lock, so two changes at once keep both (WI20, R01). Settings
+    that cannot be read are written anew only by saving the caps (`repair`):
+    any other change would put the owner's caps in the place of the person's
+    without a word."""
     folder = store.check_data_dir(Path(data_dir))
     with store.data_lock(folder):
+        if not repair:
+            caps(folder, paying=True)
         settings = _read(folder)
         change(settings)
         _write(folder, settings)
@@ -119,6 +142,28 @@ def set_payment(data_dir, value):
     if not isinstance(value, str) or value not in PAYMENTS:
         raise SettingsError("app.settings.unknown_payment", value=str(value)[:40])
     _change(data_dir, lambda settings: settings.update(payment=value))
+
+
+def caps(data_dir, paying=False):
+    """The spending caps of Settings (WI-3.0.0-4); the owner's until others
+    are kept, and in the place of each one that is not valid. `paying`, for
+    what is about to spend, raises when the settings cannot be read: the caps
+    kept there may be lower than the owner's."""
+    if paying and not _readable(data_dir):
+        raise SettingsError("app.caps.unreadable", path=str(Path(data_dir) / SETTINGS_NAME))
+    kept = _read(data_dir).get("caps")
+    found = dict(spending.CAPS)
+    for name in found if isinstance(kept, dict) else ():
+        try:
+            found |= {name: spending.check_caps(spending.CAPS | {name: kept.get(name)})[name]}
+        except spending.SpendingError:
+            pass
+    return found
+
+
+def set_caps(data_dir, values):
+    kept = spending.check_caps(values)
+    _change(data_dir, lambda settings: settings.update(caps=kept), repair=True)
 
 
 def training_off(data_dir):

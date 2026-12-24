@@ -253,7 +253,6 @@ TEXTS = {
     "app.col.meeting": "Meeting",
     "app.col.type": "Type",
     "app.col.stage": "Stage",
-    "app.col.state": "State",
     "app.col.time": "Time",
     "app.col.paid": "Paid",
     "app.projects.title": "Projects",
@@ -305,7 +304,7 @@ TEXTS = {
     "app.state.skipped": "not needed",
     "app.state.failed": "failed",
     "app.cost.title": "What it cost",
-    "app.cost.total_html": "<strong>{spent}</strong> of an estimated ceiling of {ceiling} (from list prices; a request "
+    "app.cost.total_html": "<strong>{spent}</strong> of an estimated cap of {ceiling} (from list prices; a request "
                            "already sent is paid even if its answer is refused), in {seconds} s.",
     "app.frame.mention": "frame {clock}",
     "app.frame.caption": "Minute {clock}",
@@ -331,7 +330,7 @@ TEXTS = {
     "app.new.language": "Language of the result",
     "app.new.meeting_language": "The meeting's",
     "app.new.qa_hint": "(each question with its whole answer)",
-    "app.new.ceiling": "Estimated spending ceiling in dollars",
+    "app.new.ceiling": "This meeting's estimated cap, in dollars",
     "app.new.ceiling_hint": "(an estimate from list prices: a request already sent is paid even if its answer is "
                             "refused, and the run stops if an answer cost more than estimated)",
     "app.new.process": "Process",
@@ -455,15 +454,11 @@ TEXTS = {
     "app.request.qa_needs_speakers": "the register of questions and answers needs who asked and who answered, and "
                                      "this transcript names no speaker (each time stands alone on its line): "
                                      "choose the summary format",
-    "app.request.bad_ceiling": "the spending ceiling must be a number of dollars greater than 0 and up to 5",
+    "app.request.bad_ceiling": "the meeting's cap must be a number of dollars greater than 0 and up to 5",
     "app.request.project_not_text": "the name and the client are text",
     "app.run.no_key": "no Gemini key is saved: save it in Settings",
     "app.run.no_key_for": "a {provider} model writes the summary and no {provider} key is saved: save it in Settings "
                           "or choose another model",
-    "app.request.ceiling_too_low": "with {model} the ceiling must be at least US${needed:.2f}: two summary attempts at "
-                                   "the worst case, plus reading the frames",
-    "app.request.ceiling_out_of_reach": "the chosen model needs a ceiling of US${needed:.2f}, more than the top of "
-                                        "US${top:.2f}: choose another model in Settings",
     "app.run.busy": "a meeting is already being processed: wait until it ends",
     "app.run.folder_taken": "there is already a folder {folder} in the project",
     "app.run.closed": "MeetingTool was closed while the meeting was being processed: it was not added to the project",
@@ -524,7 +519,8 @@ TEXTS = {
     "js.state.done": "done",
     "js.state.skipped": "not needed",
     "js.state.failed": "failed",
-    "js.spent": "Spent: {spent} of an estimated ceiling of {ceiling} · {seconds} s",
+    "js.spent": "Spent: {spent} of an estimated cap of {ceiling} · {seconds} s",
+    "js.spent_before": "Earlier attempts at this meeting also used {before} of that cap.",
     "js.see_meeting": "See the meeting",
     "js.failed_at": "It failed at «{stage}»: {error}. The meeting was not added to the project and nothing was left "
                     "half done.",
@@ -588,11 +584,8 @@ TEXTS = {
         "OpenAI's lets you finish a summary if your ChatGPT quota runs out, only if you ask for it."),
     "app.request.training": (
         "confirm in Settings that OpenAI does not train on what you send through your ChatGPT subscription"),
-    "app.run.not_paused": "that meeting is not paused",
+    "app.run.not_paused": "that question is no longer waiting: reload the page to see how the meeting goes on",
     "app.run.stopped": "you left it for later when the ChatGPT quota ran out",
-    "app.run.key_over_ceiling": (
-        "with your key it could cost up to US${worst:.2f}, and with US${spent:.2f} already spent it would go "
-        "over the ceiling of US${ceiling:.2f}"),
     "js.state.paused": "paused",
     "js.with_chatgpt": "with your ChatGPT",
     "js.pause.title": "Your ChatGPT quota ran out.",
@@ -681,4 +674,92 @@ TEXTS = {
         "Delete the images of {count} meetings? This frees {mb} MB, and they cannot be recovered without "
         "processing them again. The Word reports, the summaries, the transcripts and the videos stay as they "
         "are."),
+    # WI-3.0.0-4: the spending caps, what the month spent, and the question when a request could go over one.
+    "spending.bad_cap": "«{cap}» must be a number of dollars between {least:.2f} and {top:.2f}",
+    "spending.unreadable": (
+        "the record of what was spent cannot be read ({path}): without it, what is left of the caps "
+        "is not known, so nothing paid is sent[[: {detail}]]"),
+    "app.caps.title": "Spending caps",
+    "app.caps.hint": (
+        "When something could go over a cap, the application stops and asks you. They hold for what is paid with "
+        "keys; your ChatGPT subscription adds nothing."),
+    "app.caps.unreadable": (
+        "the saved settings cannot be read ({path}): without them your caps are not known, so nothing paid is "
+        "sent until you save the caps again in Settings. When you save them, the other settings go back to their "
+        "first values, how the AI is paid included: check them before processing"),
+    "app.caps.meeting": "Processing a meeting",
+    "app.caps.meeting_hint": "Reading the images and writing the summary.",
+    "app.caps.reviews": "Automatic reviews of a meeting",
+    "app.caps.reviews_hint": "Looking again at a part of the video without asking you each time.",
+    "app.caps.project": "A project, per month",
+    "app.caps.project_hint": "All its meetings, from the first day to the last.",
+    "app.caps.month": "The whole application, per month",
+    "app.caps.month_hint": "All the projects together.",
+    "app.caps.save": "Save the caps",
+    "app.month.1": "January",
+    "app.month.2": "February",
+    "app.month.3": "March",
+    "app.month.4": "April",
+    "app.month.5": "May",
+    "app.month.6": "June",
+    "app.month.7": "July",
+    "app.month.8": "August",
+    "app.month.9": "September",
+    "app.month.10": "October",
+    "app.month.11": "November",
+    "app.month.12": "December",
+    "app.month.title": "Spending in {month} {year}",
+    "app.month.total_html": "<strong>{spent}</strong> of {limit}",
+    "app.month.unknown": (
+        "Of that total, up to {unknown} are requests that were sent and may or may not have been billed: they "
+        "count for the most they could cost."),
+    "app.month.none": "No meeting has been processed this month yet.",
+    "app.month.hint": (
+        "A meeting that fails or is discarded counts too: it was already paid. These are estimates from list "
+        "prices; the provider's invoice is what holds."),
+    "app.month.col.project": "Project",
+    "app.month.col.paid": "Paid meetings",
+    "app.month.col.subscription": "ChatGPT only",
+    "app.month.col.left": "Left of its cap",
+    "app.month.over": "over the cap",
+    "app.month.all": "Total",
+    "app.new.spent_html": "So far this month, this project has spent <strong>{spent}</strong> of {limit}.",
+    "app.cost.col.images": "Images sent",
+    "app.cost.col.requests": "Requests",
+    "app.cost.free": "no cost",
+    "js.cost.unknown": "unknown",
+    "js.cost.and_unknown": "{known} + unknown",
+    "app.cost.unknown_hint": (
+        "It is not known if the requests without an answer were billed. For the caps they count the most they "
+        "could cost, {unknown}, so that you do not go over without knowing."),
+    "app.cost.refused_hint": "A request whose answer is refused is paid too: that is why it is listed.",
+    "app.cost.before": "Earlier attempts at this meeting also cost {paid}.",
+    "app.cost.unknown_before": "Of those attempts, it is not known if up to {unknown} was billed.",
+    "app.cost.allowed": "You allowed up to {allowed}.",
+    "app.cost.refused": "refused: {count}",
+    "app.cost.unanswered": "no answer: {count}",
+    "app.cost.failed": "with an error: {count}",
+    "app.run.stopped_at_cap": "you left it for later when a request could go over a spending cap",
+    "js.cap.refused": "The attempt before did not work, and another could go over the cap.",
+    "js.cap.next": "The next request to the AI could go over the cap.",
+    "js.cap.why": "What happened with the one before: {error}.",
+    "js.cap.spent.meeting": "Spent on this meeting",
+    "js.cap.spent.project": "Spent this month on the project",
+    "js.cap.spent.month": "Spent this month by the whole application",
+    "js.cap.limit.meeting": "This meeting's cap",
+    "js.cap.limit.project": "The project's cap per month",
+    "js.cap.limit.month": "The whole application's cap per month",
+    "js.cap.worst": "This request, at most",
+    "js.cap.worst_run": "The most this meeting can cost",
+    "js.cap.total": "It would add up to",
+    "js.cap.allow": "Allow this request (up to {cost})",
+    "js.cap.waits": (
+        "What the AI already answered well is kept and is not paid again. If you do not answer, it waits: it "
+        "never goes on by itself."),
+    "js.cap.before": "This meeting could go over one of the month's caps.",
+    "js.cap.nothing": "Nothing has been sent to the AI or spent yet.",
+    "js.cap.allow_run": "Allow only this meeting",
+    "js.cap.lower": "Lower this meeting's cap",
+    "js.cap.cancel": "Cancel",
+    "js.cap.once": "Allowing it does not change the cap: the next meeting asks again.",
 }

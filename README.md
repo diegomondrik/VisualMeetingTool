@@ -54,7 +54,9 @@ there is no lower-quality fallback. `key status` shows only whether a key
 is saved and its length, and `key delete` removes it.
 
 **The spending ceiling is an estimate, not a guarantee.** Every run has a
-ceiling (US$0.50 for the commands, US$1.00 by default in the application).
+ceiling (US$0.50 for the commands, US$1.50 by default in the application,
+which asks the person instead of stopping, and also keeps caps for each
+project and for the whole application in a month).
 Before each request the program adds the most it could cost, its input
 estimated from the characters or the frames plus the whole output cap, at the
 list prices written in the code (`PRICE_INPUT_PER_MILLION` and

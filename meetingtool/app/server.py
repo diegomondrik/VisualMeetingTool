@@ -36,7 +36,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from meetingtool import texts
+from meetingtool import spending, texts
 from meetingtool.app import company, jobs, library, media, pages
 from meetingtool.channels import chatgpt
 from meetingtool.projects import store
@@ -309,7 +309,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except app.report_error as error:
                 template, problem = None, error.text(view.language)
             return self._html(pages.settings_page(view, lengths, company.company(data_dir), template, problem,
-                                                  company.summary_model(data_dir), self._payment()))
+                                                  company.summary_model(data_dir), self._payment(),
+                                                  company.caps(data_dir), self._month(view),
+                                                  company.caps_problem(data_dir)))
         if path == "/" + EXAMPLE_NAME:
             name = view.say("app.template.example_file")
             return self._send(200, app.example_template(), DOCX_TYPE,
@@ -334,7 +336,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                      jobs.kept_runs(data_dir, project_id)))
             if parts[2:] == ["new"]:
                 return self._html(pages.new_meeting_page(view, project, pages.meeting_types(), pages.languages(),
-                                                         jobs.default_ceiling(data_dir)))
+                                                         company.caps(data_dir), self._spent(view, project_id)))
             if parts[2] == "m" and len(parts) == 4:
                 entry = library.meeting(data_dir, project_id, parts[3])
                 record = entry["record"]
@@ -363,6 +365,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         chosen = company.payment(self.app.data_dir)
         return {"chosen": chosen, "training_off": company.training_off(self.app.data_dir),
                 "status": self.app.runner.codex.status() if chosen != "keys" else None}
+
+    def _month(self, view):
+        """What Settings shows of this month's spending."""
+        found = {"month": spending.this_month(), "projects": []}
+        names = {project["id"]: project["name"] for project in library.projects(self.app.data_dir)}
+        try:
+            lines = spending.month(self.app.data_dir, found["month"])
+            spending.used_by(self.app.data_dir, "")  # another month's record that is damaged stops what pays too
+        except spending.SpendingError as error:
+            return found | {"problem": error.text(view.language)}
+        found["projects"] = sorted(((names.get(project, project), line) for project, line in lines.items()),
+                                   key=lambda row: (-row[1]["spent"], row[0]))
+        return found
+
+    def _spent(self, view, project_id):
+        try:
+            return spending.month(self.app.data_dir).get(project_id, {"spent": 0.0})["spent"]
+        except spending.SpendingError as error:
+            return error.text(view.language)
 
     # ── POST ─────────────────────────────────────────────────────────────────
 
@@ -399,6 +420,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/summary-model":
             company.set_summary_model(data_dir, data.get("model"))
             return self._json({"model": data["model"]})
+        if path == "/api/caps":
+            company.set_caps(data_dir, data)
+            return self._json({"caps": company.caps(data_dir)})
         if path == "/api/payment":
             company.set_payment(data_dir, data.get("payment"))
             return self._json({"payment": data["payment"]})
@@ -408,7 +432,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             company.set_training_off(data_dir, data.get("training_off"))
             return self._json({"training_off": company.training_off(data_dir)})
         if path == "/api/job/decide":
-            app.runner.decide(data.get("job"), data.get("choice"))
+            app.runner.decide(data.get("job"), data.get("choice"), data.get("question"))
             return self._json({"decided": True})
         if path == "/api/template/remove":
             return self._json({"removed": app.remove_template(data_dir)})
@@ -426,8 +450,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 request = jobs.check_request(data, data_dir, app.uploads, pages.meeting_types(), pages.languages(),
                                              app.videos)
+                over, allowed = jobs.over_the_month(data_dir, request, data.get("over_the_month"))
+                if over:  # nothing was sent: the page asks, and sends it all again if the person allows it
+                    app.uploads.discard([data.get("transcript"), data.get("notes")])
+                    return self._json({"over": [cap.as_dict() for cap in over]})
+                request["over_the_month"] = allowed
                 job = app.runner.start(request)
-            except (jobs.JobError, chatgpt.ChannelError, media.MediaError):
+            except (jobs.JobError, chatgpt.ChannelError, media.MediaError, spending.SpendingError,
+                    company.SettingsError):
                 app.uploads.discard([data.get("transcript"), data.get("notes")])
                 raise
             return self._json({"job": job.id})

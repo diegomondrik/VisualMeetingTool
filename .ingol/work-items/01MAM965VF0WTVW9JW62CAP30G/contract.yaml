@@ -1,0 +1,67 @@
+schema_version: "1"
+id: 01MAM965VF0WTVW9JW62CAP30G
+objective: >
+  Fourth work of version 3.0.0 (docs/proposals/3.0.0-revision-focalizada-y-memoria-proposal.md,
+  part C, approved by the owner on 2026-12-23): spending caps for a meeting,
+  a project in a month and the whole application in a month, kept in Settings;
+  a record of what each month spent; and a question to the person before a
+  request that could go over a cap. The owner approved the screens' sketch on
+  2026-12-24 («Aprobado el boceto 4»).
+lane: standard
+affected_surfaces:
+  - "README.md"
+  - "docs/manual/user-manual.html"
+  - "meetingtool/app/company.py"
+  - "meetingtool/app/jobs.py"
+  - "meetingtool/app/pages.py"
+  - "meetingtool/app/server.py"
+  - "meetingtool/app/static/app.js"
+  - "meetingtool/app/static/style.css"
+  - "meetingtool/reading/gemini.py"
+  - "meetingtool/spending/__init__.py"
+  - "meetingtool/summary/providers.py"
+  - "meetingtool/texts/en.py"
+  - "meetingtool/texts/es.py"
+  - "tests/test_app.py"
+  - "tests/test_chatgpt.py"
+  - "tests/test_data_integrity.py"
+  - "tests/test_media.py"
+  - "tests/test_modelo_app.py"
+  - "tests/test_proveedores.py"
+  - "tests/test_spending.py"
+  - "tests/test_texts.py"
+  - "tests/test_user_manual.py"
+  - "docs/evidence/01MAM965VF0WTVW9JW62CAP30G/**"
+  - ".ingol/work-items/01MAM965VF0WTVW9JW62CAP30G/**"
+acceptance:
+  - id: AC01
+    description: >
+      The four caps start at the owner's amounts (US$1.50, 0.50, 25 and 100),
+      are changed in Settings, and are only amounts within their limits; a
+      kept value that is not one falls back to the owner's.
+  - id: AC02
+    description: >
+      No paid request of the application is sent if it could go over a cap,
+      at the most it can cost, unless the person allows it seeing the
+      amounts: before the run for the month's caps, and before each request,
+      a retry included. What is allowed holds for that meeting or that
+      request; the caps do not change. Requests made at once do not pass a
+      cap together.
+  - id: AC03
+    description: >
+      A run that waits goes on only if the person allows it; left for later,
+      or with the window closed, it keeps what was paid, and the meeting's cap
+      counts it when it is processed again. Reading a frame again is given up
+      rather than asked for.
+  - id: AC04
+    description: >
+      Each month's record counts every paid request once. One with no answer,
+      or whose process died, counts the most it could cost and is shown as
+      unknown, never as zero. A record that cannot be read stops what pays.
+      A meeting done with the ChatGPT subscription is counted with no cost.
+  - id: AC05
+    description: >
+      Each meeting shows, for each stage, the images sent, the requests made,
+      those refused or with no answer, and the cost. Meetings of earlier
+      versions open as before, and the project's tests pass on the pull
+      request.

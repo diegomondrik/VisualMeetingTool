@@ -150,6 +150,7 @@ class CatalogTest(unittest.TestCase):
 
 # Entries that are written the same in both languages, and why.
 KNOWN_SAME = {
+    "app.month.all": "total, in both",
     "app.company.logo": "a logo is a logo",
     "app.new.recording": "video, in both",
     "app.console.error": "the console's prefix, as the commands write it",
@@ -205,6 +206,7 @@ SCRIPT_TECHNICAL = {
     " ", "/api/job/decide",  # WI-3.0.0-2: a run waiting for the plan's quota
     "button[data-show], button[data-hide]", "button[data-show]", "images", "input[data-mb]", "change", "[data-use]",
     "choose-video", "clear-video", "video-path", "/api/video/choose", "screen",  # WI-3.0.0-3: the video and the images
+    "<", " min ", "meeting", "month", "list caps", "card", "cap", "allow",  # WI-3.0.0-4: the caps
     "/api/kept/discard",  # WI20: what a failed run kept
 }
 
@@ -723,7 +725,7 @@ class TerminalTest(unittest.TestCase):
                                   "with about US$0.10 already spent it could go over the budget of US$0.50; nothing "
                                   "was written")
         self.assertEqual(message.text("es"), "se frenó antes de mandar el resumen: ese pedido podía costar hasta "
-                                             "US$0,26, y con unos US$0,10 ya gastados podía pasar el techo de "
+                                             "US$0,26, y con unos US$0,10 ya gastados podía pasar el tope de "
                                              "US$0,50; no se escribió nada")
 
     def test_the_prompts_to_gemini_do_not_change(self):
