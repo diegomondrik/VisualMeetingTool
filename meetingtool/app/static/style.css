@@ -78,3 +78,15 @@ tr.stage.paused td { font-weight: 600; }
 tr.stage.running td { font-weight: 600; }
 tr.stage.done td:nth-child(2) { color: var(--good); }
 tr.stage.failed td { color: var(--bad); }
+[hidden] { display: none !important; }
+button.danger { background: var(--bad); }
+.field { margin: 14px 0 0; }
+code { overflow-wrap: anywhere; }
+.media { border-top: 1px solid var(--line); padding: 12px 0; }
+.media p { margin: 4px 0; }
+.media form { margin-top: 8px; }
+.media .actions form { margin: 0; }
+@media (max-width: 600px) {
+  table.images th, table.images td { padding: 8px 5px; }
+  table.images th:nth-child(4), table.images td:nth-child(4) { display: none; }
+}

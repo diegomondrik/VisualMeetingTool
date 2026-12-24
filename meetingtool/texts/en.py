@@ -276,7 +276,7 @@ TEXTS = {
     "app.project.context_save": "Save the context",
     "app.kept.title": "Kept from runs that failed",
     "app.kept.hint": "What was paid in a run that failed stays here, so that processing the same meeting "
-                     "again (the same transcript and format) does not pay it again. Discarding it cannot be "
+                     "again (the same transcript, format and choice of using the screen or not) does not pay it again. Discarding it cannot be "
                      "undone.",
     "app.kept.discard": "Discard",
     "app.kept.confirm": "Discard what was kept of «{title}»? Processing it again would pay it again.",
@@ -322,7 +322,6 @@ TEXTS = {
     "app.new.transcript": "Transcript",
     "app.new.transcript_hint": "(the Teams .docx, or a .txt with [HH:MM:SS] lines)",
     "app.new.recording": "Video",
-    "app.new.recording_hint": "(optional: without a video only questions and answers can be made)",
     "app.new.optional": "Optional",
     "app.new.notes": "A participant's notes",
     "app.new.notes_hint": "(a .docx or .txt: the summary uses them as a second source and shows where they disagree with the recording)",
@@ -449,7 +448,6 @@ TEXTS = {
     "app.request.no_language": "there is no language {value!r}",
     "app.request.no_format": "there is no format {value!r}",
     "app.request.no_transcript": "the transcript is missing (a Teams .docx or a .txt with [HH:MM:SS] lines)",
-    "app.request.video_gone": "the uploaded video is no longer there: upload it again",
     "app.request.notes_gone": "the uploaded notes are no longer there: upload them again",
     "app.request.notes_only_summary": "notes go with the summary: the question register does not use them",
     "app.request.notes_by_too_long": "who took the notes is longer than {limit} characters",
@@ -457,8 +455,6 @@ TEXTS = {
     "app.request.qa_needs_speakers": "the register of questions and answers needs who asked and who answered, and "
                                      "this transcript names no speaker (each time stands alone on its line): "
                                      "choose the summary format",
-    "app.request.summary_needs_video": "the summary needs the video, to read what was shown; without a video, choose "
-                                       "the questions and answers format",
     "app.request.bad_ceiling": "the spending ceiling must be a number of dollars greater than 0 and up to 5",
     "app.request.project_not_text": "the name and the client are text",
     "app.run.no_key": "no Gemini key is saved: save it in Settings",
@@ -516,10 +512,8 @@ TEXTS = {
     "js.choose_logo": "Choose the logo.",
     "js.checking_logo": "Checking the logo…",
     "js.missing_transcript": "The transcript is missing.",
-    "js.summary_needs_video": "The summary needs the video. Without a video, choose questions and answers.",
     "js.uploading_transcript": "Uploading the transcript…",
     "js.uploading_notes": "Uploading the notes…",
-    "js.uploading_video": "Uploading the video… {percent} %",
     "js.starting": "Starting…",
     "js.col.stage": "Stage",
     "js.col.state": "State",
@@ -609,4 +603,82 @@ TEXTS = {
     "js.pause.key": "Finish with my OpenAI key (about {cost})",
     "js.pause.stop": "Leave it for later",
     "js.pause.never": "The application never goes to a paid key by itself: only if you press the key's button.",
+    # WI-3.0.0-3: the conversation alone, where the video is, and the images to delete.
+    "app.request.video_gone": "the video cannot be found: choose it again",
+    "app.request.screen_needs_video": "using the screen needs the video: choose it, or choose \"Conversation only\"",
+    "js.screen_needs_video": "Using the screen needs the video. Choose it, or choose \"Conversation only\".",
+    "summary.notice.conversation": (
+        "This summary was written from the conversation alone: the screen was not looked at."),
+    "projects.no_meeting": "the project has no meeting {meeting!r}",
+    "app.request.no_use": "there is no way to use {value!r} of the meeting",
+    "app.use.title": "What is used of the meeting?",
+    "app.use.screen": "Conversation and screen",
+    "app.use.screen_what": "Images are picked from the video and the AI reads them. It needs the video.",
+    "app.use.conversation": "Conversation only",
+    "app.use.conversation_what": "No image is taken or sent, even with a video. It costs less.",
+    "app.use.unverified": (
+        "When someone says \"this value here\" without naming it, the result will say it could not be "
+        "verified because the screen was not looked at."),
+    "app.new.recording_optional": "(optional)",
+    "app.new.recording_read": "It is read where it is, without copying it. The application remembers the place.",
+    "app.new.recording_unopened": (
+        "The video is not opened: only where it is gets saved, in case you want to review a part later."),
+    "app.new.sent_screen_html": (
+        "<strong>Sent to the AI:</strong> the transcript, the notes if you add them, what the project already "
+        "knows and up to 150 images of the video."),
+    "app.new.sent_conversation_html": (
+        "<strong>Sent to the AI:</strong> the transcript, the notes if you add them and what the project "
+        "already knows. <strong>No image.</strong>"),
+    "app.video.choose": "Choose…",
+    "app.video.choose_title": "Choose the meeting's video",
+    "app.video.change": "Change…",
+    "app.video.clear": "Remove",
+    "qa.notice.conversation": "This register was written from the conversation alone: the screen was not looked at.",
+    "app.video.not_chosen": "none chosen",
+    "app.video.dialog_open": "a window to choose the video is already open: choose it there or close it",
+    "app.video.working_folder": (
+        "that video is in a working folder of the application, which empties itself: move it to another folder and choose it there"),
+    "app.video.dialog_failed": "Windows' window to choose the video could not be opened (code {code})",
+    "app.video.windows_only": "choosing the video only works on Windows",
+    "app.media.title": "Video and images",
+    "app.video.unknown": "The application does not know where this meeting's video is.",
+    "app.video.there": "It is in its place",
+    "app.video.missing": "It cannot be found at",
+    "app.video.missing_hint": "It was moved or deleted, or its disk is not connected. The report does not change.",
+    "app.video.changed": "The file changed",
+    "app.video.changed_hint": "It is not the same as the one chosen for this meeting (its size or date is another).",
+    "app.video.same": "It is the same, use it",
+    "app.video.search": "Find the video…",
+    "app.images.title": "Images",
+    "app.images.count": "{count} images · {mb} MB",
+    "app.images.mb": "{mb} MB",
+    "app.images.none": "This meeting kept no images.",
+    "app.images.deleted": "Deleted on {day}. The Word report keeps its own.",
+    "app.images.delete": "Delete the images",
+    "app.images.cancel": "Cancel",
+    "app.images.ask": "Delete the {count} images of \"{title}\"?",
+    "app.images.ask_frees": (
+        "This frees {mb} MB. They cannot be recovered without processing the meeting again, which may be paid again."),
+    "app.images.ask_stays": (
+        "What stays: the Word report, with its images inside, the summary, the transcript and your video."),
+    "app.images.ask_changes": "What changes: on this screen the summary shows no images.",
+    "app.images.none_chosen": "choose at least one meeting",
+    "app.images.not_all": (
+        "{left} images could not be deleted, maybe because another program has them open: close it and try "
+        "again"),
+    "app.images.space": "Space the images take",
+    "app.images.total_one": "1 meeting with images · {mb} MB in all",
+    "app.images.total": "{count} meetings with images · {mb} MB in all",
+    "app.images.space_hint": "It asks before deleting, and never deletes by itself. The Word report keeps its own.",
+    "app.col.space": "Space",
+    "js.images.choose": "Choose meetings to delete their images",
+    "js.images.delete_one": "Delete the images of 1 meeting ({mb} MB)",
+    "js.images.delete": "Delete the images of {count} meetings ({mb} MB)",
+    "js.images.confirm_one": (
+        "Delete the images of 1 meeting? This frees {mb} MB, and they cannot be recovered without processing "
+        "it again. The Word report, the summary, the transcript and the video stay as they are."),
+    "js.images.confirm": (
+        "Delete the images of {count} meetings? This frees {mb} MB, and they cannot be recovered without "
+        "processing them again. The Word reports, the summaries, the transcripts and the videos stay as they "
+        "are."),
 }

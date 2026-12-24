@@ -86,6 +86,18 @@ def meeting_folder(data_dir, project_id, record):
     return folder if folder.is_dir() and _inside(folder, project_dir) else None
 
 
+def images(folder):
+    """The frames kept in a meeting's folder, by name."""
+    return sorted(path for path in folder.iterdir() if FRAME_NAME.fullmatch(path.name) and path.is_file())
+
+
+def megabytes(paths):
+    """What files take, in whole megabytes, at least 1 if there are any: the
+    screens add these up, so that a total is the sum of what is shown."""
+    total = sum(path.stat().st_size for path in paths)
+    return max(1, round(total / (1 << 20))) if paths else 0
+
+
 def result(folder):
     """What a result folder holds: summary, register, report, run record."""
     if folder is None:
@@ -96,12 +108,14 @@ def result(folder):
     for name in writer.FRAME_REF.findall(text):
         if name not in named and (folder / name).is_file():
             named.append(name)
+    kept = images(folder)
     return {
         "summary": text,
         "format": "qa" if (folder / qa.REGISTER_NAME).is_file() else ("summary" if text else ""),
         "report": (folder / REPORT_NAME).is_file(),
         "frames": named,
-        "frames_total": sum(1 for _ in folder.glob("frame_*.jpg")),
+        "frames_total": len(kept),
+        "images_mb": megabytes(kept),
         "run": _read_json(folder / RUN_NAME),
     }
 

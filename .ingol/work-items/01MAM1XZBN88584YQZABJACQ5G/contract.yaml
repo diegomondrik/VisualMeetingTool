@@ -1,0 +1,53 @@
+schema_version: "1"
+id: 01MAM1XZBN88584YQZABJACQ5G
+objective: >
+  Third work of version 3.0.0 (docs/proposals/3.0.0-revision-focalizada-y-memoria-proposal.md,
+  approved by the owner on 2026-12-23): a meeting can be processed from its
+  conversation alone, the application remembers where each video is and never
+  copies it, and the images of old meetings can be deleted. The owner approved
+  the screens' sketch on 2026-12-24 («apruebo el boceto, construí el trabajo 3»).
+lane: standard
+affected_surfaces:
+  - "docs/manual/user-manual.html"
+  - "meetingtool/app/jobs.py"
+  - "meetingtool/app/library.py"
+  - "meetingtool/app/pages.py"
+  - "meetingtool/app/server.py"
+  - "meetingtool/app/static/app.js"
+  - "meetingtool/app/static/style.css"
+  - "meetingtool/projects/store.py"
+  - "meetingtool/summary/qa.py"
+  - "meetingtool/summary/writer.py"
+  - "meetingtool/texts/en.py"
+  - "meetingtool/texts/es.py"
+  - "tests/test_app.py"
+  - "tests/test_texts.py"
+  - "tests/test_user_manual.py"
+  - "meetingtool/app/media.py"
+  - "tests/test_media.py"
+  - "docs/evidence/01MAM1XZBN88584YQZABJACQ5G/**"
+  - ".ingol/work-items/01MAM1XZBN88584YQZABJACQ5G/**"
+acceptance:
+  - id: AC01
+    description: >
+      With «Conversation only» no image is extracted and none is sent, even
+      with a video, which is not opened. The summary opens by saying so, and
+      what depended on the screen is marked as not verified; one that names an
+      image is refused. With the screen, the request is the one of before.
+  - id: AC02
+    description: >
+      The video is picked in the system's dialog and read where it is: it is
+      never copied, changed or deleted, whether the run ends, fails or is
+      refused. No request carries a path. The meeting says if its video is in
+      its place, missing or changed, and a file of another size is not taken
+      for the same one until the person says so.
+  - id: AC03
+    description: >
+      Deleting images asks first and deletes only the frames of the meetings
+      chosen; the report, the summary, the transcript and the video stay. A
+      meeting that does not exist stops it before anything is deleted, and an
+      image that cannot be deleted is said.
+  - id: AC04
+    description: >
+      Meetings of earlier versions open as before, and the project's tests
+      pass on the pull request.

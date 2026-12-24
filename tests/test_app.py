@@ -136,6 +136,8 @@ class Running(unittest.TestCase):
         return json.loads(body)
 
     def upload(self, kind, path, name=None):
+        if kind == "recording":  # never uploaded (WI-3.0.0-3): picked in the system's dialog, which gives its place
+            return self.app.videos.add(path)
         status, _, body = self.request("PUT", f"/api/upload?kind={kind}&name={quote(name or path.name)}",
                                        path.read_bytes(), RAW)
         self.assertEqual(status, 200, body)
@@ -867,7 +869,7 @@ class ProcessTest(Processing):
 
     def test_the_summary_needs_the_recording(self):
         answer = self.process(with_recording=False, expect=400)
-        self.assertIn("el resumen necesita el video", answer["error"])
+        self.assertIn("para usar la pantalla hace falta el video", answer["error"])
         self.assertEqual(self.app.runner.jobs, {})
         self.assertEqual(self.fake.requests, [])
 

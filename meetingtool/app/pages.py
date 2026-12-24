@@ -111,7 +111,7 @@ def _inline(view, text, frame_url, seen):
         name = match.group(1)
         if frame_url is None or name not in frame_url:
             return match.group(0)
-        if name not in seen:
+        if name not in seen and frame_url[name]:  # one deleted is named, with nothing to show
             seen.append(name)
         return f'<span class="frame-ref">[{view.t("app.frame.mention", clock=clock(*match.groups()[1:]))}]</span>'
 
@@ -122,7 +122,8 @@ def markdown(view, text, frame_url=None):
     """A summary's Markdown as HTML: headings, lists, tables, rules and
     paragraphs, with each named frame after the block that first names it
     (as in the Word report). `frame_url` maps a frame's name to its address;
-    a frame not in it stays as text."""
+    a frame not in it stays as text, and one whose address is "" is named by
+    its minute without an image."""
     out, paragraph, lists, table, shown = [], [], [], [], []
 
     def figures(names):
@@ -265,7 +266,8 @@ def _kept_block(view, project, kept):
     if not kept:
         return ""
     rows = "".join(
-        f'<tr><td>{e(k["date"])}</td><td>{e(k["title"])}</td><td>{e(view.name(FORMAT_KEYS, k["format"]))}</td>'
+        f'<tr><td>{e(k["date"])}</td><td>{e(k["title"])}</td><td>{e(view.name(FORMAT_KEYS, k["format"]))}'
+        f'{" · " + view.t("app.use.conversation") if k.get("use") == "conversation" else ""}</td>'
         f'<td>{e(view.name(STAGE_KEYS, k["failed_stage"]))}</td><td>{view.money(k["paid_usd"])}</td>'
         f'<td><form data-api="/api/kept/discard" data-confirm="{view.t("app.kept.confirm", title=k["title"])}">'
         f'<input type="hidden" name="project" value="{e(project["id"])}">'
@@ -292,11 +294,80 @@ def project_page(view, project, meetings, knowledge, kept=()):
             f"<th>{view.t('app.col.meeting')}</th><th>{view.t('app.col.type')}</th>"
             f"<th>{view.t('app.col.format')}</th><th>{view.t('app.col.cost')}</th></tr>{rows}</table>"
             f"{_kept_block(view, project, kept)}"
+            f"{_images_block(view, project, meetings)}"
             f"{_context_block(view, project)}"
             f"<section><h2>{view.t('app.project.knowledge')}</h2>"
             f"<p class=\"hint\">{view.t('app.project.knowledge_hint')}</p>"
             f"<div class=\"summary knowledge\">{markdown(view, knowledge)}</div></section>")
     return layout_page(view, project["name"], body, "projects")
+
+
+def _images_block(view, project, meetings):
+    """What the meetings' images take, and which to delete (WI-3.0.0-3)."""
+    held = [m for m in meetings if m["result"] and m["result"]["frames_total"]]
+    if not held:
+        return ""
+    rows = "".join(
+        f'<tr><td><input type="checkbox" name="meetings" value="{e(m["record"]["id"])}" data-list="1" '
+        f'data-mb="{m["result"]["images_mb"]}" aria-label="{e(m["record"]["title"])}"></td>'
+        f'<td>{e(m["record"]["date"])}</td><td>{e(m["record"]["title"])}</td><td>{m["result"]["frames_total"]}</td>'
+        f'<td>{view.t("app.images.mb", mb=m["result"]["images_mb"])}</td></tr>' for m in held)
+    total = view.t("app.images.total_one" if len(held) == 1 else "app.images.total", count=len(held),
+                   mb=sum(m["result"]["images_mb"] for m in held))
+    return (f"<section class=\"card\"><h2>{view.t('app.images.space')}</h2><p>{total}</p>"
+            f"<form id=\"images\" data-api=\"/api/images/delete\">"
+            f"<input type=\"hidden\" name=\"project\" value=\"{e(project['id'])}\">"
+            f"<table class=\"list images\"><tr><th></th><th>{view.t('app.col.date')}</th><th>{view.t('app.col.meeting')}</th>"
+            f"<th>{view.t('app.images.title')}</th><th>{view.t('app.col.space')}</th></tr>{rows}</table>"
+            f"<p class=\"actions\"><button type=\"submit\" class=\"danger\" disabled>{view.t('app.images.delete')}</button>"
+            "<span class=\"message\" role=\"status\"></span></p>"
+            f"<p class=\"hint\">{view.t('app.images.space_hint')}</p></form></section>")
+
+
+def _media_block(view, record, result, project_id, video):
+    """A meeting's video and images (WI-3.0.0-3): where the video is, and the
+    images it kept, to delete."""
+    ids = (f'<input type="hidden" name="project" value="{e(project_id)}">'
+           f'<input type="hidden" name="meeting" value="{e(record["id"])}">')
+
+    def button(address, key):
+        return (f'<form data-api="{address}">{ids}<button type="submit" class="secondary">{view.t(key)}</button>'
+                '<p class="message" role="status"></p></form>')
+
+    path = f"<code>{e(video['path'])}</code>"
+    search = button("/api/meeting/video", "app.video.search")
+    said = {
+        "unknown": f"{view.t('app.video.unknown')}{search}",
+        "missing": f"<span class=\"bad\">✕ {view.t('app.video.missing')}</span> {path}"
+                   f"<p class=\"hint\">{view.t('app.video.missing_hint')}</p>{search}",
+        "changed": f"<span class=\"bad\">▲ {view.t('app.video.changed')}</span> · {path}"
+                   f"<p class=\"hint\">{view.t('app.video.changed_hint')}</p><div class=\"actions\">"
+                   f"{button('/api/meeting/video/same', 'app.video.same')}{search}</div>",
+        "there": f"<span class=\"good\">✓ {view.t('app.video.there')}</span> · {path}"
+                 f"{button('/api/meeting/video', 'app.video.change')}",
+    }[video["state"]]
+    rows = f"<div class=\"media\"><b>{view.t('app.new.recording')}</b><div>{said}</div></div>"
+    if result:
+        count, mb = result["frames_total"], result["images_mb"]
+        deleted = record.get("images_deleted_utc")
+        if count:
+            said = (f"<p>{view.t('app.images.count', count=count, mb=mb)}</p>"
+                    f"<button type=\"button\" class=\"secondary\" data-show=\"delete-images\">{view.t('app.images.delete')}"
+                    "</button><form id=\"delete-images\" data-api=\"/api/images/delete\" hidden>"
+                    f'<input type="hidden" name="project" value="{e(project_id)}">'
+                    f'<input type="hidden" name="meetings" value="{e(record["id"])}" data-list="1">'
+                    f"<div class=\"notice\"><p><b>{view.t('app.images.ask', count=count, title=record['title'])}</b></p>"
+                    f"<p>{view.t('app.images.ask_frees', mb=mb)}</p><p>{view.t('app.images.ask_stays')}</p>"
+                    f"<p>{view.t('app.images.ask_changes')}</p></div><p class=\"actions\">"
+                    f"<button type=\"submit\" class=\"danger\">{view.t('app.images.delete')}</button>"
+                    f"<button type=\"button\" class=\"secondary\" data-hide=\"delete-images\">{view.t('app.images.cancel')}"
+                    "</button><span class=\"message\" role=\"status\"></span></p></form>")
+        elif isinstance(deleted, str) and deleted:
+            said = f"<p>{view.t('app.images.deleted', day=view.day(deleted))}</p>"
+        else:
+            said = f"<p>{view.t('app.images.none')}</p>"
+        rows += f"<div class=\"media\"><b>{view.t('app.images.title')}</b><div>{said}</div></div>"
+    return f"<section class=\"card\"><h2>{view.t('app.media.title')}</h2>{rows}</section>"
 
 
 def _context_block(view, project):
@@ -344,14 +415,17 @@ def loose_crumbs(view):
     return f"<a href=\"/\">{view.t('app.nav.projects')}</a> › {view.t('app.loose.title')} ›"
 
 
-def result_page(view, title, crumbs, record, result, file_base, open_target):
+def result_page(view, title, crumbs, record, result, file_base, open_target, project_id="", video=None):
     """A meeting's screen: `record` is its project record (None for a loose
-    result), `result` what its folder holds (None when it has no folder)."""
+    result), `result` what its folder holds (None when it has no folder),
+    `video` what media.video says of it."""
     parts = [f"<p class=\"crumbs\">{crumbs}</p><h1>{e(title)}</h1>"]
     if record is not None:
         facts = [record.get("date", ""), view.name(TYPE_KEYS, record.get("meeting_type"), "")]
         if result:
             facts.append(view.name(FORMAT_KEYS, result["format"], ""))
+            if (result.get("run") or {}).get("use") == "conversation":
+                facts.append(view.say("app.use.conversation"))
         parts.append(f"<p class=\"hint\">{e(' · '.join(fact for fact in facts if fact))}</p>")
     if result and result["report"]:
         parts.append(
@@ -359,13 +433,18 @@ def result_page(view, title, crumbs, record, result, file_base, open_target):
             f"{view.t('app.result.open_word')}</button> "
             f"<a class=\"button secondary\" href=\"{e(file_base)}summary.docx\" download>"
             f"{view.t('app.result.download_word')}</a><span class=\"message\" role=\"status\"></span></p>")
+    if record is not None and video is not None:
+        parts.append(_media_block(view, record, result, project_id, video))
     if result:
         parts.append(_cost_block(view, result.get("run")))
         frame_url = {name: f"{file_base}{name}" for name in result["frames"]}
+        if record is not None and record.get("images_deleted_utc"):
+            frame_url = {match.group(1): "" for match in _FRAME.finditer(result["summary"])} | frame_url
         if result["summary"]:
             parts.append(f"<section class=\"summary\">{markdown(view, result['summary'], frame_url)}</section>")
-        shown = view.t("app.result.images", shown=len(result["frames"]), total=result["frames_total"])
-        parts.append(f"<p class=\"hint\">{shown}</p>")
+        if result["frames_total"] and not (record or {}).get("images_deleted_utc"):
+            shown = view.t("app.result.images", shown=len(result["frames"]), total=result["frames_total"])
+            parts.append(f"<p class=\"hint\">{shown}</p>")
     elif record is not None:
         points = "".join(f"<li>{e(point)}</li>" for point in record.get("key_points", []))
         parts.append(f"<p class=\"hint\">{view.t('app.result.from_terminal')}</p>"
@@ -373,6 +452,16 @@ def result_page(view, title, crumbs, record, result, file_base, open_target):
                      "</p>" + (f"<h3>{view.t('app.result.key_points')}</h3><ul>{points}</ul>" if points else "")
                      + "</section>")
     return layout_page(view, title, "".join(parts), "projects")
+
+
+def _use_choices(view):
+    """What is used of the meeting (WI-3.0.0-3): the screen too, or the conversation alone."""
+    return "".join(
+        f"<label class=\"way\"><input type=\"radio\" name=\"use\" value=\"{value}\"{checked}>"
+        f"<b>{view.t(name)}</b><span class=\"hint\">{view.t(what)}</span></label>"
+        for value, checked, name, what in (
+            ("screen", " checked", "app.use.screen", "app.use.screen_what"),
+            ("conversation", "", "app.use.conversation", "app.use.conversation_what")))
 
 
 def new_meeting_page(view, project, meeting_types, languages, max_cost):
@@ -386,8 +475,16 @@ def new_meeting_page(view, project, meeting_types, languages, max_cost):
             f"<label>{view.t('app.new.date')} <input name=\"date\" type=\"date\" required></label>"
             f"<label>{view.t('app.new.transcript')} <small>{view.t('app.new.transcript_hint')}</small>"
             "<input name=\"transcript\" type=\"file\" accept=\".docx,.txt\" required></label>"
-            f"<label>{view.t('app.new.recording')} <small>{view.t('app.new.recording_hint')}</small>"
-            "<input name=\"recording\" type=\"file\" accept=\"video/*,.mp4,.mov,.mkv,.webm,.avi,.wmv,.m4v\"></label>"
+            f"<fieldset><legend>{view.t('app.use.title')}</legend>{_use_choices(view)}</fieldset>"
+            f"<div class=\"notice\" data-use=\"conversation\" hidden>{view.t('app.use.unverified')}</div>"
+            f"<p class=\"field\"><b>{view.t('app.new.recording')}</b> "
+            f"<small data-use=\"conversation\" hidden>{view.t('app.new.recording_optional')}</small></p>"
+            "<input type=\"hidden\" name=\"recording\" value=\"\"><p class=\"actions\">"
+            f"<button type=\"button\" class=\"secondary\" id=\"choose-video\">{view.t('app.video.choose')}</button>"
+            f"<code id=\"video-path\" data-none=\"{view.t('app.video.not_chosen')}\">{view.t('app.video.not_chosen')}</code>"
+            f"<button type=\"button\" class=\"secondary\" id=\"clear-video\" hidden>{view.t('app.video.clear')}</button></p>"
+            f"<p class=\"hint\" data-use=\"screen\">{view.t('app.new.recording_read')}</p>"
+            f"<p class=\"hint\" data-use=\"conversation\" hidden>{view.t('app.new.recording_unopened')}</p>"
             f"<label>{view.t('app.new.type')} <select name=\"meeting_type\"><option value=\"\">"
             f"{view.t('app.new.no_type')}</option>{types}</select></label>"
             f"<label>{view.t('app.new.language')} <select name=\"language\"><option value=\"\">"
@@ -404,6 +501,8 @@ def new_meeting_page(view, project, meeting_types, languages, max_cost):
             "</label></fieldset>"
             f"<label>{view.t('app.new.ceiling')} <input name=\"max_cost\" type=\"number\" min=\"0.01\" max=\"5\" "
             f"step=\"0.01\" value=\"{max_cost:.2f}\" required> <small>{view.t('app.new.ceiling_hint')}</small></label>"
+            f"<p data-use=\"screen\">{view.markup('app.new.sent_screen_html')}</p>"
+            f"<p data-use=\"conversation\" hidden>{view.markup('app.new.sent_conversation_html')}</p>"
             f"<button type=\"submit\">{view.t('app.new.process')}</button><p class=\"message\" role=\"status\"></p>"
             "</form>")
     return layout_page(view, view.say("app.new.title"), body, "projects")
