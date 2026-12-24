@@ -51,6 +51,24 @@ def _read(data_dir):
     return data if isinstance(data, dict) else {}
 
 
+def _readable(data_dir):
+    """False if there are settings and they cannot be read."""
+    try:
+        return isinstance(json.loads((Path(data_dir) / SETTINGS_NAME).read_text(encoding="utf-8")), dict)
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def caps_problem(data_dir):
+    """Why nothing is paid until the caps are saved again, or None."""
+    try:
+        caps(data_dir, paying=True)
+    except SettingsError as error:
+        return error
+
+
 def _write(data_dir, settings):
     folder = store.check_data_dir(Path(data_dir))
     disk.write_text(folder / SETTINGS_NAME, json.dumps(settings, ensure_ascii=False, indent=2) + "\n")
@@ -121,14 +139,21 @@ def set_payment(data_dir, value):
     _change(data_dir, lambda settings: settings.update(payment=value))
 
 
-def caps(data_dir):
+def caps(data_dir, paying=False):
     """The spending caps of Settings (WI-3.0.0-4); the owner's until others
-    are kept, or if what is kept is not valid."""
+    are kept, and in the place of each one that is not valid. `paying`, for
+    what is about to spend, raises when the settings cannot be read: the caps
+    kept there may be lower than the owner's."""
+    if paying and not _readable(data_dir):
+        raise SettingsError("app.caps.unreadable", path=str(Path(data_dir) / SETTINGS_NAME))
     kept = _read(data_dir).get("caps")
-    try:
-        return spending.check_caps(kept if isinstance(kept, dict) else spending.CAPS)
-    except spending.SpendingError:
-        return dict(spending.CAPS)
+    found = dict(spending.CAPS)
+    for name in found if isinstance(kept, dict) else ():
+        try:
+            found |= {name: spending.check_caps(spending.CAPS | {name: kept.get(name)})[name]}
+        except spending.SpendingError:
+            pass
+    return found
 
 
 def set_caps(data_dir, values):

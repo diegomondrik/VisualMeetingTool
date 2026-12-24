@@ -524,6 +524,7 @@ TEXTS = {
     "js.state.skipped": "no hace falta",
     "js.state.failed": "falló",
     "js.spent": "Gastado: {spent} de un tope estimado de {ceiling} · {seconds} s",
+    "js.spent_before": "Además, intentos anteriores de esta reunión usaron {before} de ese tope.",
     "js.see_meeting": "Ver la reunión",
     "js.failed_at": "Falló en «{stage}»: {error}. La reunión no se agregó al proyecto y no quedó nada a medias.",
     "js.detail": "Detalle: {detail}",
@@ -588,7 +589,7 @@ TEXTS = {
         "La de OpenAI permite terminar un resumen si se agota el cupo de ChatGPT, solo si vos lo pedís."),
     "app.request.training": (
         "falta confirmar en Ajustes que OpenAI no entrena con lo que enviás por tu suscripción de ChatGPT"),
-    "app.run.not_paused": "esa reunión no está en pausa",
+    "app.run.not_paused": "esa pregunta ya no está pendiente: recargá la página para ver cómo sigue la reunión",
     "app.run.stopped": "la dejaste para después cuando se agotó el cupo de ChatGPT",
     "js.state.paused": "en pausa",
     "js.with_chatgpt": "con tu ChatGPT",
@@ -686,6 +687,9 @@ TEXTS = {
     "app.caps.hint": (
         "Cuando algo podría pasar un tope, la aplicación frena y te pregunta. Valen para lo que se paga con "
         "claves; tu suscripción de ChatGPT no suma."),
+    "app.caps.unreadable": (
+        "no se pueden leer los ajustes guardados ({path}): sin ellos no se sabe qué topes pusiste, así que no se "
+        "envía nada pago hasta que guardes los topes de nuevo en Ajustes"),
     "app.caps.meeting": "Procesar una reunión",
     "app.caps.meeting_hint": "Leer las imágenes y escribir el resumen.",
     "app.caps.reviews": "Revisiones automáticas de una reunión",
@@ -733,6 +737,7 @@ TEXTS = {
         "costar, {unknown}, para no pasarte sin saberlo."),
     "app.cost.refused_hint": "Un pedido cuya respuesta se rechaza también se paga: por eso figura.",
     "app.cost.before": "Además, intentos anteriores de esta reunión costaron {paid}.",
+    "app.cost.unknown_before": "De esos intentos, no se sabe si se cobraron hasta {unknown}.",
     "app.cost.allowed": "Autorizaste gastar hasta {allowed}.",
     "app.cost.refused": "rechazados: {count}",
     "app.cost.unanswered": "sin respuesta: {count}",

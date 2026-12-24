@@ -1007,7 +1007,7 @@ class FailureTest(Processing):
         job = self.process(meeting_type="", max_cost=ceiling)
         self.assertEqual((job["state"], job["pause"]["kind"]), ("paused", "cap"), job["error"])  # it asks (WI-3.0.0-4)
         self.assertEqual([cap["cap"] for cap in job["pause"]["over"]], ["meeting"])
-        self.api("/api/job/decide", {"job": job["id"], "choice": "stop"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "stop", "question": job["pause"]["id"]})
         job = self.wait(job["id"])
         self.assertEqual(job["failed_stage_name"], "summary", job["error"])
         self.assertIn("podía pasar un tope de gasto", job["error"])  # the application speaks Spanish (WI17)

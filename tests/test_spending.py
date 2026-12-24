@@ -4,6 +4,7 @@ The meetings, the projects and the model's answers are invented here; no network
 import datetime
 import json
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -64,10 +65,22 @@ class CapsTest(Running):
                 self.api("/api/caps", good | {name: wrong}, expect=400)
         self.assertEqual(company.caps(self.data), spending.CAPS)
 
-    def test_kept_caps_edited_by_hand_into_something_else_are_the_owners(self):
-        for kept in ("many", {"meeting": 1}, {"meeting": 1, "reviews": 1, "project": "x", "month": 1}):
+    def test_a_kept_cap_that_is_not_an_amount_is_the_owners_and_the_others_stay(self):
+        for kept, others in (("many", {}), ({"meeting": 1}, {"meeting": 1.0}), ({"month": 10 ** 400}, {}),
+                             ({"meeting": 1, "reviews": 0.1, "project": "x", "month": 2},
+                              {"meeting": 1.0, "reviews": 0.1, "month": 2.0})):
             (self.data / company.SETTINGS_NAME).write_text(json.dumps({"caps": kept}), encoding="utf-8")
-            self.assertEqual(company.caps(self.data), spending.CAPS)
+            self.assertEqual(company.caps(self.data), spending.CAPS | others)
+            self.assertIsNone(company.caps_problem(self.data))
+
+    def test_settings_that_cannot_be_read_stop_what_pays_until_the_caps_are_saved(self):
+        for damaged in ("{", "[]", '{"caps": '):
+            (self.data / company.SETTINGS_NAME).write_text(damaged, encoding="utf-8")
+            self.assertRaises(company.SettingsError, company.caps, self.data, paying=True)
+            self.assertIn("hasta que guardes los topes de nuevo", self.page("/settings"))
+            self.api("/api/caps", {"meeting": "1", "reviews": "1", "project": "1", "month": "1"})
+            self.assertEqual(company.caps(self.data, paying=True)["month"], 1.0)
+            self.assertNotIn("hasta que guardes los topes de nuevo", self.page("/settings"))
 
 
 # ── AC02 and AC04: the record of the month ───────────────────────────────────
@@ -118,6 +131,31 @@ class RecordTest(Recording):
         self.assertEqual(self.asked, [["meeting", "project"]] * 2)
         self.assertEqual((meter.cap, meter.limit), (0.5, 0.7))  # the question goes on naming the person's cap
 
+    def test_what_an_allowed_request_did_not_use_is_not_for_the_next(self):
+        meter = self.meter(0.5, allow=True, caps={"project": 0.5})
+        meter.settle(meter.reserve(0.0, 0.9, "x"), 0.1)
+        meter.reserve(0.1, 0.45, "x")
+        self.assertEqual(self.asked, [["meeting", "project"]] * 2)
+
+    def test_what_was_allowed_before_the_run_is_for_the_cap_that_was_shown(self):
+        meter = self.meter(caps={"project": 0.0, "month": 0.0}, granted={"project": 1.0})
+        self.assertRaises(Refused, meter.reserve, 0.0, 0.5, "x")
+        self.assertEqual((self.asked, meter.room(0.0)), ([["month"]], 0.0))
+        meter = self.meter(5.0, caps={"project": 0.0}, granted={"project": 0.5})
+        self.assertEqual(meter.room(0.0), 0.5)
+        self.assertRaises(Refused, meter.reserve, 0.0, 0.51, "x")  # and up to what was shown
+        self.assertEqual(self.meter(5.0, caps={"month": 0.3}).room(0.1), 0.4)
+
+    def test_if_more_was_spent_while_it_waited_it_asks_again(self):
+        caps, asked = {"meeting": 1, "project": 0.1, "month": 9}, []
+
+        def ask(over, worst, what, why):
+            asked.append([(cap.cap, round(cap.total, 2)) for cap in over])
+            if len(asked) == 1:
+                self.meter(project=self.project).reserve(0.0, 0.2, "x")
+        spending.Meter(self.data, self.project, "run", 1.0, lambda: caps, ask).reserve(0.0, 0.3, "x")
+        self.assertEqual(asked, [[("project", 0.3)], [("project", 0.5)]])
+
     def test_two_at_once_do_not_pass_a_cap_together(self):
         meters = [self.meter(caps={"project": 0.5}) for _ in range(6)]
         results = []
@@ -138,7 +176,9 @@ class RecordTest(Recording):
         path = self.data / f"spending-{MONTH}.json"
         for damaged in ("{", "[]", '{"entries": 3, "subscription": {}}',
                         '{"entries": [{"id": "a", "project": "p", "run": "r", "worst": -1, "cost": null}], "subscription": {}}',
-                        '{"entries": [{"id": "a", "project": "p", "run": "r", "worst": 1, "cost": NaN}], "subscription": {}}'):
+                        '{"entries": [{"id": "a", "project": "p", "run": "r", "worst": 1, "cost": NaN}], "subscription": {}}',
+                        '{"entries": [{"id": "a", "project": "p", "run": "r", "worst": 1' + "0" * 400
+                        + ', "cost": null}], "subscription": {}}'):
             with self.subTest(damaged=damaged):
                 path.write_text(damaged, encoding="utf-8")
                 with self.assertRaises(spending.SpendingError):
@@ -194,10 +234,30 @@ class BeforeTest(Processing):
         self.assertEqual(list((self.data / ".meetingtool-uploads").iterdir()), [])
         self.assertIn("over", self.ask(over_the_month={"project": 0.5}))  # the other cap was not shown
         self.assertIn("over", self.ask(over_the_month={"project": 0.5, "month": 0.45}))  # it was shown less
-        self.assertIn("over", self.ask(over_the_month=True))
+        for nothing in (True, {}, {"project": float("1e999"), "month": True}):
+            self.assertIn("over", self.ask(over_the_month=nothing))
         job = self.wait(self.ask(over_the_month={"project": 0.5, "month": 0.5})["job"])
         self.assertEqual(job["state"], "done", job["error"])  # and does not ask again within what was allowed
         self.assertAlmostEqual(spending.month(self.data)[self.project]["spent"], job["spent_usd"], places=4)
+
+    def test_allowing_what_was_not_asked_allows_nothing(self):
+        first = self.fake.script[0]
+
+        def lower(start, count):
+            company.set_caps(self.data, spending.CAPS | {"month": 0})
+            return first(start, count)
+
+        self.fake.script[0] = lower
+        job = self.wait(self.ask(over_the_month={"month": 5})["job"])
+        self.assertEqual((job["state"], [cap["cap"] for cap in job["pause"]["over"]]), ("paused", ["month"]))
+
+    def test_with_settings_that_cannot_be_read_it_does_not_start(self):
+        said = {"project": self.project, "title": "Reunión", "date": "2026-09-25", "format": "summary", "max_cost": 0.5,
+                "transcript": self.upload("transcript", self.transcript),
+                "recording": self.upload("recording", self.video)}
+        (self.data / company.SETTINGS_NAME).write_text("{", encoding="utf-8")
+        self.assertIn("no se pueden leer los ajustes", str(self.api("/api/process", said, expect=400)))
+        self.assertEqual(self.fake.requests, [])
 
     def test_within_the_caps_it_starts_and_the_month_says_what_it_cost(self):
         job = self.wait(self.ask()["job"])
@@ -245,8 +305,8 @@ class DuringTest(Processing):
         self.assertGreater(over["total"], over["limit"])
         self.assertEqual(len(self.summary_requests()), 1)
         for wrong in ("again", "key", "", None):
-            self.api("/api/job/decide", {"job": job["id"], "choice": wrong}, expect=400)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "allow"})
+            self.api("/api/job/decide", {"job": job["id"], "choice": wrong, "question": job["pause"]["id"]}, expect=400)
+        self.api("/api/job/decide", {"job": job["id"], "choice": "allow", "question": job["pause"]["id"]})
         job = self.wait(job["id"])
         self.assertEqual(job["state"], "done", job["error"])
         self.assertEqual(len(self.summary_requests()), 2)
@@ -259,7 +319,7 @@ class DuringTest(Processing):
     def test_left_for_later_it_keeps_the_reading_and_the_cap_counts_what_was_paid(self):
         cap = self.cap_of_one_summary()
         job = self.process(max_cost=cap)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "stop"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "stop", "question": job["pause"]["id"]})
         job = self.wait(job["id"])
         self.assertIn("podía pasar un tope de gasto", job["error"])
         self.assertTrue(job["kept"])
@@ -269,10 +329,84 @@ class DuringTest(Processing):
         self.assertEqual((again["state"], again["pause"]["kind"]), ("paused", "cap"), again["error"])
         self.assertAlmostEqual(again["pause"]["over"][0]["spent"], job["spent_usd"], places=3)
         self.assertEqual(self.fake.requests, [])
-        self.api("/api/job/decide", {"job": again["id"], "choice": "allow"})
+        self.api("/api/job/decide", {"job": again["id"], "choice": "allow", "question": again["pause"]["id"]})
         again = self.wait(again["id"])
         self.assertEqual(again["state"], "done", again["error"])
         self.assertIn("intentos anteriores de esta reunión costaron", self.page(f"/p/{self.project}/m/{again['meeting']}"))
+
+    def test_attempts_that_kept_nothing_count_for_the_meeting_until_it_is_finished(self):
+        self.fake.script[:] = [lambda first, count: answer_for(first, count - 1)] * 9  # refused: a block is missing
+        spent, cap = 0.0, 0.035
+        for attempt in range(2):
+            job = self.process(max_cost=cap)
+            self.assertEqual((job["state"], job["pause"]["kind"]), ("paused", "cap"), job["error"])
+            now = job["pause"]["over"][0]["spent"]
+            self.assertAlmostEqual(now, spent + job["spent_usd"], places=3)
+            spent = now
+            self.api("/api/job/decide", {"job": job["id"], "choice": "stop", "question": job["pause"]["id"]})
+            self.assertIsNone(self.wait(job["id"])["kept"])
+            self.assertEqual(len(self.fake.requests), 1)  # the second time it asks before sending anything
+        self.assertGreater(spent, 0)
+        self.assertEqual(spending.month(self.data)[self.project]["paid"], 1)  # several attempts, one meeting
+        self.fake.script[:] = self.script()[:1] + self.script()[2:]
+        job = self.process(max_cost=5)
+        self.assertEqual(job["state"], "done", job["error"])
+        self.assertEqual(spending.month(self.data)[self.project]["paid"], 1)
+        self.fake.script[:] = self.script()[:1] + self.script()[2:]
+        job = self.process(max_cost=5)  # finished: asked for again, it is another meeting
+        self.assertEqual(job["state"], "done", job["error"])
+        self.assertEqual(job["before_usd"], 0)
+        self.assertNotIn("intentos anteriores de esta reunión costaron", self.page(f"/p/{self.project}/m/{job['meeting']}"))
+        self.assertEqual(spending.month(self.data)[self.project]["paid"], 2)
+
+    def test_a_request_cut_short_counts_for_the_meeting(self):
+        meter = spending.Meter(self.data, self.project, "run", 5, lambda: spending.CAPS, None, meeting="huella")
+        meter.settle(meter.reserve(0.0, 0.3, "x"), 0.1)
+        meter.reserve(0.1, 0.3, "x")  # the process died here
+        self.assertAlmostEqual(jobs.already_used(self.data, "huella"), 0.4)
+        self.assertAlmostEqual(spending.used_by(self.data, "huella", unknown=True), 0.3)
+        self.assertEqual(jobs.already_used(self.data, "otra"), 0.0)
+
+    def test_the_wait_shows_what_was_paid_and_does_not_count_as_time(self):
+        job = self.process(max_cost=self.cap_of_one_summary())
+        paused, over = job["stages"][2], job["pause"]["over"][0]
+        self.assertEqual((paused["attempts"], paused["refused"]), (1, 1))
+        self.assertAlmostEqual(sum(stage["cost_usd"] for stage in job["stages"]), over["spent"], places=3)
+        time.sleep(3)
+        self.api("/api/job/decide", {"job": job["id"], "choice": "stop", "question": job["pause"]["id"]})
+        ended = self.wait(job["id"])
+        self.assertLess(ended["stages"][2]["seconds"], paused["seconds"] + 1)
+        self.assertLess(ended["seconds"], job["seconds"] + 1.5)
+
+    def test_what_is_not_known_of_an_earlier_attempt_is_still_said(self):
+        self.fake.script[:] = [no_usage, test_summary.returning("nada"), test_summary.returning("nada")]
+        failed = self.process(max_cost=5)
+        self.assertEqual(failed["state"], "failed")
+        self.fake.script[:] = self.script()[2:]
+        job = self.process(max_cost=5)
+        self.assertEqual(job["state"], "done", job["error"])
+        self.assertAlmostEqual(job["before_usd"], failed["spent_usd"], places=3)
+        self.assertIn("De esos intentos, no se sabe si se cobraron hasta", self.page(f"/p/{self.project}/m/{job['meeting']}"))
+
+    def test_the_question_before_a_run_counts_what_the_meeting_already_used(self):
+        self.fake.script[:] = [self.fake.script[0], test_summary.returning("nada"), test_summary.returning("nada")]
+        failed = self.process(max_cost=0.5)
+        company.set_caps(self.data, spending.CAPS | {"month": 0.1})
+        over = self.api("/api/process", {
+            "project": self.project, "title": "Otra", "date": "2026-09-25", "format": "summary", "max_cost": 0.5,
+            "transcript": self.upload("transcript", self.transcript),
+            "recording": self.upload("recording", self.video)})["over"][0]
+        self.assertAlmostEqual(over["worst"], 0.5 - failed["spent_usd"], places=3)
+
+    def test_an_answer_to_an_earlier_question_allows_nothing(self):
+        job = self.process(max_cost=0.001)
+        first = {"job": job["id"], "choice": "allow", "question": job["pause"]["id"]}
+        self.api("/api/job/decide", {"job": job["id"], "choice": "allow"}, expect=400)
+        self.api("/api/job/decide", first)
+        job = self.wait(job["id"])
+        self.assertEqual((job["state"], self.states(job)[2]), ("paused", ("summary", "paused")))
+        self.api("/api/job/decide", first, expect=400)
+        self.assertEqual(self.summary_requests(), [])
 
     def test_closing_the_window_ends_the_wait(self):
         job = self.process(max_cost=0.01)
@@ -329,6 +463,36 @@ class OptionalTest(unittest.TestCase):
 
 
 # ── AC04: what is not known is said ──────────────────────────────────────────
+
+class OddAnswerTest(unittest.TestCase):
+    def test_tokens_that_make_no_sense_and_a_gateway_that_gave_up_cost_the_most_they_could(self):
+        class Meter:
+            settled = []
+
+            def reserve(self, *args):
+                return "id"
+
+            def settle(self, identifier, cost):
+                self.settled.append(cost)
+
+        odd = [(200, {"usageMetadata": {"promptTokenCount": tokens}}, "") for tokens in
+               (float("nan"), float("inf"), -5, "3", True, 10 ** 400)] + [(504, None, "gave up"), (502, None, "bad")]
+        for answer in odd:
+            with self.subTest(answer=str(answer)[:80]):
+                counters = gemini.new_counters()
+                counters["meter"] = Meter()
+                with mock.patch.object(gemini, "post_generate", return_value=answer):
+                    try:
+                        gemini.call_checked("u", KEY, {"contents": []}, lambda found: found, 0.25, "x", (), None,
+                                            counters, 1.0)
+                    except gemini.ReadingError:
+                        pass
+                self.assertEqual((counters["spent"], counters["unknown"], counters["unanswered"]), (0.25, 0.25, 1))
+        self.assertEqual(Meter.settled, [])
+        with mock.patch.object(gemini, "post_generate", return_value=(400, None, "bad request")):
+            self.assertRaises(gemini.ReadingError, gemini.call_checked, "u", KEY, {"contents": []}, None, 0.25, "x", (),
+                              None, counters, 1.0)
+        self.assertEqual(Meter.settled, [0.0])  # refused by the service: nothing was billed
 
 class UnknownTest(Processing):
     def script(self):

@@ -16,7 +16,11 @@ function text(key, values) {
 
 function money(value) {
   if (value > 0 && value < 0.005) return "<" + money(0.01);
-  const fixed = Number(value || 0).toFixed(2);
+  return dollars(value, 2);
+}
+
+function dollars(value, decimals) {
+  const fixed = Number(value || 0).toFixed(decimals);
   return "US$" + (document.documentElement.lang === "es" ? fixed.replace(".", ",") : fixed);
 }
 
@@ -198,12 +202,14 @@ function element(name, content, mark) {
 
 function capTables(over, worst) {
   return over.map((cap) => {
+    // Cents, unless the total and the cap would look the same.
+    const figure = Math.abs(cap.total - cap.limit) < 0.01 ? (value) => dollars(value, 4) : money;
     const table = element("table", "", "list caps");
     for (const [label, value] of [[text(CAP_SPENT[cap.cap]), cap.spent], [worst, cap.worst],
       [text("js.cap.total"), cap.total], [text(CAP_LIMIT[cap.cap]), cap.limit]]) {
       const row = element("tr");
       cell(row, label);
-      cell(row, money(value));
+      cell(row, figure(value));
       table.appendChild(row);
     }
     return table;
@@ -331,7 +337,8 @@ function drawJob(place, job) {
   place.appendChild(table);
   const spent = document.createElement("p");
   spent.textContent = text("js.spent", { spent: money(job.spent_usd), ceiling: money(job.max_cost_usd),
-    seconds: Math.round(job.seconds) });
+    seconds: Math.round(job.seconds) }) +
+    (job.before_usd ? " " + text("js.spent_before", { before: money(job.before_usd) }) : "");
   place.appendChild(spent);
   if (job.state === "done") {
     const done = document.createElement("p");
@@ -369,10 +376,12 @@ function decisions(job, choices) {
   const message = element("span", "", "message");
   message.setAttribute("role", "status");
   choices.forEach(([choice, label], at) => actions.appendChild(actionButton(label, at ? "secondary" : "", async () => {
+    const buttons = actions.querySelectorAll("button");
+    buttons.forEach((button) => { button.disabled = true; });
     try {
-      await send("/api/job/decide", { job: job.id, choice: choice });
-      jobPage();
+      await send("/api/job/decide", { job: job.id, choice: choice, question: job.pause.id });
     } catch (error) {
+      buttons.forEach((button) => { button.disabled = false; });
       message.textContent = error.message;
       message.classList.add("bad");
     }
@@ -454,12 +463,15 @@ function keptNotice(place, job) {
 function jobPage() {
   const place = document.getElementById("job");
   if (!place) return;
+  let question = "";  // the one on the page: it is drawn once, so that its buttons stay as they are
   const poll = async () => {
     try {
       const response = await fetch("/api/jobs/" + encodeURIComponent(place.dataset.job), { credentials: "same-origin" });
       const job = await response.json();
-      drawJob(place, job);
-      if (job.state === "running") setTimeout(poll, 1000);
+      const asked = job.pause ? job.pause.id : "";
+      if (!asked || asked !== question) drawJob(place, job);
+      question = asked;
+      if (job.state === "running" || job.state === "paused") setTimeout(poll, 1000);
     } catch (error) {
       place.textContent = text("js.connection_job");
     }

@@ -310,7 +310,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 template, problem = None, error.text(view.language)
             return self._html(pages.settings_page(view, lengths, company.company(data_dir), template, problem,
                                                   company.summary_model(data_dir), self._payment(),
-                                                  company.caps(data_dir), self._month(view)))
+                                                  company.caps(data_dir), self._month(view),
+                                                  company.caps_problem(data_dir)))
         if path == "/" + EXAMPLE_NAME:
             name = view.say("app.template.example_file")
             return self._send(200, app.example_template(), DOCX_TYPE,
@@ -430,7 +431,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             company.set_training_off(data_dir, data.get("training_off"))
             return self._json({"training_off": company.training_off(data_dir)})
         if path == "/api/job/decide":
-            app.runner.decide(data.get("job"), data.get("choice"))
+            app.runner.decide(data.get("job"), data.get("choice"), data.get("question"))
             return self._json({"decided": True})
         if path == "/api/template/remove":
             return self._json({"removed": app.remove_template(data_dir)})
@@ -448,13 +449,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 request = jobs.check_request(data, data_dir, app.uploads, pages.meeting_types(), pages.languages(),
                                              app.videos)
-                over = jobs.over_the_month(data_dir, request, data.get("over_the_month"))
+                over, allowed = jobs.over_the_month(data_dir, request, data.get("over_the_month"))
                 if over:  # nothing was sent: the page asks, and sends it all again if the person allows it
                     app.uploads.discard([data.get("transcript"), data.get("notes")])
                     return self._json({"over": [cap.as_dict() for cap in over]})
-                request["over_the_month"] = data.get("over_the_month") is not None
+                request["over_the_month"] = allowed
                 job = app.runner.start(request)
-            except (jobs.JobError, chatgpt.ChannelError, media.MediaError, spending.SpendingError):
+            except (jobs.JobError, chatgpt.ChannelError, media.MediaError, spending.SpendingError,
+                    company.SettingsError):
                 app.uploads.discard([data.get("transcript"), data.get("notes")])
                 raise
             return self._json({"job": job.id})

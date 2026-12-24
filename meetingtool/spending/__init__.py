@@ -14,7 +14,9 @@ could cost. A month's record that cannot be read stops what pays, for the
 same reason. What is done with the person's ChatGPT has no cost in dollars:
 only the meeting is counted.
 
-The record is <data>/spending-YYYY-MM.json, one entry a request; every
+The record is <data>/spending-YYYY-MM.json, one entry a request; an entry of
+a meeting that is not finished says which (jobs.request_fingerprint), so that
+its cap counts every attempt at it, whatever each one left. Every
 change is made holding the data folder's lock (meetingtool.disk).
 """
 
@@ -47,7 +49,7 @@ def check_caps(values):
         value = values.get(name)
         try:
             number = float(value.strip().replace(",", ".")) if isinstance(value, str) else float(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             number = math.nan
         least = 0.01 if name == "meeting" else 0.0  # nothing is ever done under a meeting's cap of 0
         if isinstance(value, bool) or not least <= number <= CAP_TOP[name]:
@@ -69,8 +71,9 @@ def _path(data_dir, month):
     return Path(data_dir) / f"spending-{month}.json"
 
 
-def _amount(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+def amount(value):
+    """True if a value read from a file is an amount of dollars."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value < 1e9
 
 
 def _read(data_dir, month):
@@ -82,18 +85,25 @@ def _read(data_dir, month):
         whole = (isinstance(entries, list) and isinstance(subscription, dict)
                  and all(isinstance(project, str) for project in subscription.values())
                  and all(isinstance(entry[name], str) for entry in entries for name in ("id", "project", "run"))
-                 and all(_amount(entry["worst"]) and (entry["cost"] is None or _amount(entry["cost"]))
+                 and all(isinstance(entry.get("meeting", ""), str) for entry in entries)
+                 and all(amount(entry["worst"]) and (entry["cost"] is None or amount(entry["cost"]))
                          for entry in entries))
     except FileNotFoundError:
         record, whole = None, True
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         raise SpendingError("spending.unreadable", path=str(path), detail=texts.outside(error)) from None
     if not whole:
         raise SpendingError("spending.unreadable", path=str(path), detail="")
     if record is not None:
         return record
-    first = not any(_NAME.fullmatch(p.name) for p in Path(data_dir).glob("spending-*.json"))
+    first = not _months(data_dir)
     return {"entries": _before(data_dir, month) if first else [], "subscription": {}}
+
+
+def _months(data_dir):
+    """The months that have a record."""
+    return sorted(p.name[len("spending-"):-len(".json")] for p in Path(data_dir).glob("spending-*.json")
+                  if _NAME.fullmatch(p.name))
 
 
 def _before(data_dir, month):
@@ -109,10 +119,11 @@ def _before(data_dir, month):
             costs = [run.get(name, 0.0) for name in ("cost_usd", "paid_before_usd", "paid_usd")]
         except (OSError, ValueError, AttributeError):
             continue
-        cost = round(sum(value for value in costs if _amount(value)), 6)
+        cost = round(sum(value for value in costs if amount(value)), 6)
         if day.strftime("%Y-%m") == month and cost and (project / "project.json").is_file():
             entries.append({"id": f"before-{path.parent.name}", "project": project.name, "run": path.parent.name,
-                            "worst": cost, "cost": cost})
+                            "worst": cost, "cost": cost}
+                           | ({"meeting": run["fingerprint"]} if isinstance(run.get("fingerprint"), str) else {}))
     return entries
 
 
@@ -129,6 +140,33 @@ def used(record, project=None):
     return sum(_counted(entry) for entry in record["entries"] if project in (None, entry["project"]))
 
 
+def used_by(data_dir, meeting, unknown=False):
+    """What every attempt at a meeting that is not finished has used, in
+    whatever month: also what an attempt that kept nothing paid, and the most
+    that a request cut short could cost. With `unknown`, only the part that
+    may not have been billed."""
+    return sum(_counted(entry) for when in _months(data_dir) for entry in _read(data_dir, when)["entries"]
+               if entry.get("meeting") == meeting and (entry["cost"] is None or not unknown))
+
+
+def finish(data_dir, meeting, run):
+    """A meeting was finished by `run`: what every attempt at it used is
+    that run's, and the same meeting asked for again is another one. If it
+    cannot be written, the next one counts more than it should, never less."""
+    try:
+        with disk.locked(data_dir):
+            for when in _months(data_dir):
+                record = _read(data_dir, when)
+                found = [entry for entry in record["entries"] if entry.get("meeting") == meeting]
+                for entry in found:
+                    entry["run"] = run
+                    del entry["meeting"]
+                if found:
+                    _write(data_dir, when, record)
+    except (OSError, texts.Failure):
+        pass
+
+
 def month(data_dir, when=None):
     """What a month shows: {project: {"paid", "subscription" (meetings of
     each kind), "spent", "unknown" (the part of it that is not known)}}."""
@@ -140,7 +178,7 @@ def month(data_dir, when=None):
 
     for entry in record["entries"]:
         line = row(entry["project"])
-        line["paid"].add(entry["run"])
+        line["paid"].add(entry.get("meeting", entry["run"]))  # several attempts are one meeting
         line["spent"] += _counted(entry)
         line["unknown"] += entry["worst"] if entry["cost"] is None else 0.0
     for run, project in record["subscription"].items():
@@ -192,48 +230,52 @@ def before_a_run(data_dir, caps, project, most):
 
 class Meter:
     """The caps of one run. `cap` is its meeting's, with what earlier
-    attempts paid (`before`) in it; `limit` is that cap, or what the person
-    allowed over it; `granted`, up to where this run may go over the month's
-    caps, because the person said so. `caps` gives
-    the caps as they are now; `ask(overs, worst, what, why)` returns when the
-    person allows the request, and raises when they do not."""
+    attempts used (`before`) in it; `granted` ({cap: amount}), up to where
+    this run may go over a month's cap, because the person said so before it
+    began. `caps` gives the caps as they are now; `ask(overs, worst, what,
+    why)` returns when the person allows the request, and raises when they do
+    not. What they allow is that request alone: the next one that could go
+    over a cap asks again. `limit` is the most the meeting was allowed."""
 
-    def __init__(self, data_dir, project, run, cap, caps, ask, before=0.0, granted=0.0):
-        self.data_dir, self.project, self.run = Path(data_dir), project, run
+    def __init__(self, data_dir, project, run, cap, caps, ask, before=0.0, granted=None, meeting=None):
+        self.data_dir, self.project, self.run, self.meeting = Path(data_dir), project, run, meeting
         self.cap = self.limit = cap
-        self.before, self.granted = before, granted
+        self.before, self.granted = before, granted or {}
         self.caps, self.ask = caps, ask
         self.month = this_month()  # a run that goes on into the next month counts in the one it began in
 
     def _over(self, record, spent, worst):
         meeting = Over("meeting", self.before + spent, worst, self.cap)
-        found = [meeting] if meeting.total > self.limit + _SLACK else []
-        if spent + worst > self.granted + _SLACK:
-            found += _over_the_month(record, self.caps(), self.project, worst)
-        return found
+        return ([meeting] if meeting.total > self.cap + _SLACK else []) + [
+            over for over in _over_the_month(record, self.caps(), self.project, worst)
+            if spent + worst > self.granted.get(over.cap, 0.0) + _SLACK]
 
     def room(self, spent):
         """How far `spent`, this run's, can go without asking."""
         record, caps = _read(self.data_dir, self.month), self.caps()
-        left = min(caps["project"] - used(record, self.project), caps["month"] - used(record))
-        return min(self.limit - self.before, max(self.granted, spent + left))
+        return min(self.cap - self.before,
+                   *(max(self.granted.get(name, 0.0), spent + caps[name] - used(record, project))
+                     for name, project in (("project", self.project), ("month", None))))
 
     def reserve(self, spent, worst, what, why=""):
         """Write down a request that can cost `worst` before it is sent, and
         return its identifier; ask first if it could go over a cap."""
+        allowed = {}  # {cap: the total the person saw, and allowed, for this request}
         while True:
             with disk.locked(self.data_dir):
                 record = _read(self.data_dir, self.month)
                 over = self._over(record, spent, worst)
-                if not over:
+                if all(cap.total <= allowed.get(cap.cap, 0.0) + _SLACK for cap in over):
                     entry = {"id": secrets.token_hex(8), "project": self.project, "run": self.run,
                              "worst": round(worst, 6), "cost": None}
+                    if self.meeting is not None:
+                        entry["meeting"] = self.meeting
                     record["entries"].append(entry)
                     _write(self.data_dir, self.month, record)
                     return entry["id"]
             self.ask(over, worst, what, why)
-            self.limit = max(self.limit, self.before + spent + worst)
-            self.granted = max(self.granted, spent + worst)
+            allowed = {cap.cap: cap.total for cap in over}
+            self.limit = max(self.limit, allowed.get("meeting", 0.0))
 
     def settle(self, identifier, cost):
         """What a request cost. If it cannot be written, it stays at the most

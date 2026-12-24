@@ -78,17 +78,32 @@ class Stage:
     def __init__(self, name):
         self.name = name
         self.state = "pending"  # pending, running, paused, done, skipped, failed
-        self.seconds = 0.0  # set when the stage ends
+        self.seconds = 0.0  # set when the stage ends, or waits for the person
         self.started = None  # time.monotonic() when it began, for the seconds of a stage still running
         self.cost_usd = 0.0  # with what is not known at the most it could be, which is unknown_usd
         self.done = {name: 0 for name in COUNTED}
         self.subscription = False  # done with the person's ChatGPT: no cost to show
+        self.seen = {}  # the run's counters when they were last added to this stage
+
+    def begin(self, counters):
+        self.started, self.state = time.monotonic(), "running"
+        self.seen = {name: counters[name] for name in ("spent", *COUNTED)}
+
+    def add(self, counters):
+        """Add what was done and spent since begin(), or since this was last called."""
+        now = time.monotonic()
+        self.seconds += now - self.started
+        self.started = now
+        self.cost_usd += counters["spent"] - self.seen["spent"]
+        for name in COUNTED:
+            self.done[name] += counters[name] - self.seen[name]
+        self.seen = {name: counters[name] for name in ("spent", *COUNTED)}
 
     def as_dict(self, language=texts.DEFAULT_LANGUAGE):
         # While it runs, the time since it began (the page showed 0 s until the stage ended, WI24);
         # when it ends, its final seconds.
         running = self.state == "running" and self.started is not None
-        seconds = time.monotonic() - self.started if running else self.seconds
+        seconds = self.seconds + (time.monotonic() - self.started if running else 0.0)
         return {"name": self.name, "label": label(self.name, language), "state": self.state,
                 "seconds": round(seconds, 1), "cost_usd": round(self.cost_usd, 4),
                 "subscription": self.subscription, "unknown_usd": round(self.done["unknown"], 4),
@@ -106,6 +121,7 @@ class Job:
         self.failed_stage = ""
         self.meeting_id = ""
         self.run_id = ""
+        self.before = 0.0  # what earlier attempts at this meeting used
         self.pause = None  # while the subscription cannot go on, or a cap could be passed (see Runner._wait)
         self.decision = None  # what the person chose then: again, key, allow, stop
         self.decided = threading.Event()
@@ -120,8 +136,8 @@ class Job:
         error, detail = texts.said(self.error, language)
         return {"id": self.id, "state": self.state, "project": self.request["project"],
                 "title": self.request["title"], "stages": [stage.as_dict(language) for stage in self.stages],
-                "spent_usd": round(self.counters["spent"], 4), "max_cost_usd": self.request["max_cost"],
-                "seconds": round(seconds, 1), "error": error, "detail": detail,
+                "spent_usd": round(self.counters["spent"], 4), "before_usd": round(self.before, 4),
+                "max_cost_usd": self.request["max_cost"], "seconds": round(seconds, 1), "error": error, "detail": detail,
                 "failed_stage": label(self.failed_stage, language), "failed_stage_name": self.failed_stage,
                 "meeting": self.meeting_id, "kept": self.kept, "pause": self._pause_as_dict(language)}
 
@@ -131,10 +147,10 @@ class Job:
             return None
         said, detail = texts.said(pause["message"], language)
         if pause["kind"] == "cap":
-            return {"kind": "cap", "error": said.rstrip("."), "detail": detail, "worst_usd": pause["worst_usd"],
+            return {"id": pause["id"], "kind": "cap", "error": said.rstrip("."), "detail": detail, "worst_usd": pause["worst_usd"],
                     "over": pause["over"], "stage": label(pause["stage"], language)}
-        return {"kind": "subscription", "until": pause["until"], "quota": pause["quota"], "error": said.rstrip("."), "detail": detail,
-                "cost_usd": pause["cost_usd"]}
+        return {"id": pause["id"], "kind": "subscription", "until": pause["until"], "quota": pause["quota"],
+                "error": said.rstrip("."), "detail": detail, "cost_usd": pause["cost_usd"]}
 
 
 def _date(value):
@@ -240,21 +256,22 @@ def pays(request):
 
 def over_the_month(data_dir, request, allowed=None):
     """The month's caps that a run could go over, before anything of it is
-    sent (spending.Over); none if it pays nothing, or if the person allowed
-    it seeing that much (`allowed`: {cap: the total they saw})."""
+    sent (spending.Over): those the person has to be asked about, and the
+    names of those they allowed seeing that much (`allowed`: {cap: the total
+    they saw}). None of either if it pays nothing."""
     if not pays(request):
-        return []
-    project_dir = Path(data_dir) / request["project"]
-    kept = _kept_for(project_dir, request_fingerprint(request))
-    most = request["max_cost"] - (paid_before(kept) if kept is not None else 0.0)
+        return [], []
+    fingerprint = request_fingerprint(request)
+    most = request["max_cost"] - already_used(data_dir, fingerprint,
+                                              _kept_for(Path(data_dir) / request["project"], fingerprint))
     allowed = allowed if isinstance(allowed, dict) else {}
 
     def seen(over):
         total = allowed.get(over.cap)
-        return isinstance(total, (int, float)) and over.total <= total + 0.0001  # it is shown rounded
+        return spending.amount(total) and over.total <= total + 0.0001  # it is shown rounded
 
-    return [over for over in spending.before_a_run(data_dir, company.caps(data_dir), request["project"], most)
-            if not seen(over)]
+    found = spending.before_a_run(data_dir, company.caps(data_dir, paying=True), request["project"], most)
+    return [over for over in found if not seen(over)], [over.cap for over in found if seen(over)]
 
 
 class Uploads:
@@ -330,15 +347,21 @@ def kept_cost(folder):
             cost = json.loads(kept.read_text(encoding="utf-8")).get("cost_usd")
         except (OSError, ValueError, AttributeError):
             continue
-        total += cost if isinstance(cost, (int, float)) and not isinstance(cost, bool) else 0.0
+        total += cost if spending.amount(cost) else 0.0
     return total
 
 
 def paid_before(folder):
     """What the earlier attempts of a kept run paid."""
     paid = (_kept_record(folder) or {}).get("paid_usd")
-    paid = float(paid) if isinstance(paid, (int, float)) and not isinstance(paid, bool) else 0.0
-    return max(paid, kept_cost(folder))
+    return max(float(paid) if spending.amount(paid) else 0.0, kept_cost(folder))
+
+
+def already_used(data_dir, fingerprint, kept=None):
+    """What the earlier attempts at a meeting used of its cap: what the
+    record of spending says, or its kept folder (`kept`) if it says more, as
+    one of an earlier version does."""
+    return max(spending.used_by(data_dir, fingerprint), paid_before(kept) if kept is not None else 0.0)
 
 
 def request_fingerprint(request):
@@ -552,9 +575,7 @@ class Runner:
 
     def _stage(self, job, name, call):
         stage = next(s for s in job.stages if s.name == name)
-        spent, before = job.counters["spent"], {name: job.counters[name] for name in COUNTED}
-        stage.started = time.monotonic()
-        stage.state = "running"
+        stage.begin(job.counters)
         try:
             value = call()
         except BaseException:
@@ -563,22 +584,20 @@ class Runner:
             raise
         finally:
             # Added: a stage that waited because the plan's quota ran out is called again.
-            stage.seconds += time.monotonic() - stage.started
-            stage.cost_usd += job.counters["spent"] - spent
-            for name in COUNTED:
-                stage.done[name] += job.counters[name] - before[name]
+            stage.add(job.counters)
         stage.state = "done"
         return value
 
-    def decide(self, job_id, choice):
-        """What the person chose for a run that waits. Because the plan's
+    def decide(self, job_id, choice, question=None):
+        """What the person chose for a run that waits, answering `question`,
+        the one they saw (a page left open may show an earlier one). Because the plan's
         quota ran out or Codex failed: try again, finish the summary with
         their OpenAI key (only here is a key used in the subscription's
         place), or stop. Because a request could go over a cap: allow that
         request, or stop."""
         with self.lock:
             job = self.jobs.get(job_id) if isinstance(job_id, str) else None
-            if job is None or job.state != "paused" or choice not in (
+            if job is None or job.state != "paused" or question != job.pause["id"] or choice not in (
                     ("allow", "stop") if job.pause["kind"] == "cap" else ("again", "key", "stop")):
                 raise JobError("app.run.not_paused")
             if choice == "key" and not self.offers_key(job):
@@ -622,8 +641,10 @@ class Runner:
                 raise JobError("app.run.closed")
             job.decided.clear()
             stage.state, job.failed_stage = "paused", ""
-            job.pause, job.state = pause, "paused"
+            job.pause, job.state = pause | {"id": secrets.token_hex(8)}, "paused"
+        waiting = time.monotonic()
         job.decided.wait()
+        job.started += time.monotonic() - waiting  # the meeting's time is not the person's
         if job.decision in ("closed", "stop"):
             stage.state, job.failed_stage = "failed", stage.name
             if job.decision == "closed":
@@ -633,13 +654,16 @@ class Runner:
             raise JobError("app.run.stopped")
 
     def _ask(self, job, over, worst, what, why):
-        """A request that could go over a cap waits here, inside its stage,
-        whose time does not count the wait."""
+        """A request that could go over a cap waits here, inside its stage:
+        the page shows what it did until now, and its time does not count the
+        wait."""
         stage = next(s for s in job.stages if s.state == "running")
-        waiting = time.monotonic()
-        self._wait(job, stage, {"kind": "cap", "message": why, "worst_usd": round(worst, 4), "stage": stage.name,
-                                "over": [cap.as_dict() for cap in over]})
-        stage.started += time.monotonic() - waiting
+        stage.add(job.counters)
+        try:
+            self._wait(job, stage, {"kind": "cap", "message": why, "worst_usd": round(worst, 4), "stage": stage.name,
+                                    "over": [cap.as_dict() for cap in over]})
+        finally:
+            stage.started = time.monotonic()
         stage.state = "running"
 
     def _run(self, job, key, summary_key=None):
@@ -676,12 +700,22 @@ class Runner:
                 work = project_dir / library.PROCESSING_DIR / run_id
                 work.mkdir(parents=True)
                 kept = {"paid_usd": 0.0}
-            already = paid_before(work)
+            try:
+                already = already_used(self.data_dir, fingerprint, work)
+                unknown = spending.used_by(self.data_dir, fingerprint, unknown=True)
+            except spending.SpendingError:
+                if pays(request):
+                    raise
+                unknown, already = 0.0, paid_before(work)  # a damaged record does not stop what is not paid
+            kept["paid_usd"], job.before = round(already, 6), already
+            unknown = max(kept["unknown_usd"] if spending.amount(kept.get("unknown_usd")) else 0.0, unknown)
+            kept["unknown_usd"] = round(unknown, 6)
             job.run_id = work.name
             meter = job.counters["meter"] = spending.Meter(
-                self.data_dir, request["project"], work.name, request["max_cost"], lambda: company.caps(self.data_dir),
-                functools.partial(self._ask, job), already,
-                granted=request["max_cost"] - already if request.get("over_the_month") else 0.0)
+                self.data_dir, request["project"], work.name, request["max_cost"],
+                lambda: company.caps(self.data_dir, paying=True), functools.partial(self._ask, job), already,
+                granted=dict.fromkeys(request.get("over_the_month", ()), request["max_cost"] - already),
+                meeting=fingerprint)
             final = project_dir / library.RESULTS_DIR / work.name
             folder_name = f"{library.RESULTS_DIR}/{work.name}"
             kept.update(fingerprint=fingerprint, title=request["title"], date=request["date"],
@@ -762,7 +796,7 @@ class Runner:
                    "allowed_usd": round(meter.limit, 4), "unknown_usd": round(job.counters["unknown"], 4),
                    "cost_usd": round(job.counters["spent"], 4), "seconds": round(time.monotonic() - job.started, 1),
                    # what earlier attempts that failed paid for this meeting (WI20's review, P3-5)
-                   "paid_before_usd": round(already, 4),
+                   "paid_before_usd": round(already, 4), "unknown_before_usd": round(unknown, 4),
                    "stages": [stage.as_dict() for stage in job.stages],
                    "models": sorted(job.counters["models"]), "requests": job.counters["attempts"],
                    "frames_kept": len(extracted.kept) if extracted else 0,
@@ -789,6 +823,7 @@ class Runner:
             added = True
             job.meeting_id = record["id"]
             (final / KEPT_RECORD).unlink(missing_ok=True)  # a result now, not a kept run
+            spending.finish(self.data_dir, fingerprint, work.name)
             if any(stage.subscription for stage in job.stages):
                 spending.note_subscription(self.data_dir, meter.month, request["project"], work.name)
         except Exception as error:  # every failure ends the job with its reason
@@ -825,8 +860,10 @@ class Runner:
         if work is not None and work.is_dir():
             if holds_paid(work):
                 record = _kept_record(work) or {}
-                paid = record.get("paid_usd") if isinstance(record.get("paid_usd"), (int, float)) else 0.0
+                paid = record.get("paid_usd") if spending.amount(record.get("paid_usd")) else 0.0
                 record.update(paid_usd=round(max(paid + job.counters["spent"], kept_cost(work)), 4),
+                              unknown_usd=round((record["unknown_usd"] if spending.amount(record.get("unknown_usd"))
+                                                 else 0.0) + job.counters["unknown"], 4),
                               failed_stage=job.failed_stage, failed_utc=store._now_utc())
                 disk.write_text(work / KEPT_RECORD, json.dumps(record, ensure_ascii=False, indent=2) + "\n")
                 job.kept = {"run": work.name, "paid_usd": record["paid_usd"]}

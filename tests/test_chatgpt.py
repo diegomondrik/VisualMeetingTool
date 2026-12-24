@@ -332,7 +332,7 @@ class CombinedTest(Paying):
         self.assertIn("Codex no respondió", job["pause"]["error"])
         self.assertEqual(job["pause"]["detail"], ["stream disconnected"])
         self.assertEqual(self.openai.requests, [])
-        self.api("/api/job/decide", {"job": job["id"], "choice": "key"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key", "question": job["pause"]["id"]})
         self.assertEqual(self.wait(job["id"])["state"], "done")
 
     def test_a_key_saved_during_the_pause_is_offered_and_a_confirmation_taken_back_stops_it(self):
@@ -340,10 +340,10 @@ class CombinedTest(Paying):
         self.keys.save(OPENAI_KEY, "VisualMeetingTool/openai")
         self.assertTrue(json.loads(self.request("GET", f"/api/jobs/{job['id']}")[2])["pause"]["key"])
         self.api("/api/chatgpt/training", {})
-        answer = self.api("/api/job/decide", {"job": job["id"], "choice": "again"}, expect=400)
+        answer = self.api("/api/job/decide", {"job": job["id"], "choice": "again", "question": job["pause"]["id"]}, expect=400)
         self.assertIn("OpenAI no entrena", answer["error"])
         self.assertEqual(len(self.codex.calls), 1)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "stop"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "stop", "question": job["pause"]["id"]})
         self.wait(job["id"])
 
     def test_closing_the_window_ends_the_request_and_says_so(self):
@@ -393,14 +393,14 @@ class CombinedTest(Paying):
         self.assertEqual(self.openai.requests, [])
         self.assertIn("ya hay una reunión", self.process(expect=400, max_cost=1.5)["error"])
         read = len(self.fake.requests)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "again"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "again", "question": job["pause"]["id"]})
         done = self.wait(job["id"])
         self.assertEqual(done["state"], "done", done["error"])
         self.assertEqual((self.openai.requests, len(self.fake.requests), len(self.codex.calls)), ([], read, 2))
 
     def test_only_the_button_of_the_key_uses_the_key(self):
         job = self.paused(openai=OPENAI_KEY)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "key"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key", "question": job["pause"]["id"]})
         done = self.wait(job["id"])
         self.assertEqual(done["state"], "done", done["error"])
         self.assertEqual(self.openai.requests[0]["headers"]["authorization"], f"Bearer {OPENAI_KEY}")
@@ -410,10 +410,10 @@ class CombinedTest(Paying):
     def test_with_no_key_saved_the_key_is_not_offered_nor_accepted(self):
         job = self.paused()
         self.assertFalse(job["pause"]["key"])
-        self.api("/api/job/decide", {"job": job["id"], "choice": "key"}, expect=400)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "other"}, expect=400)
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key", "question": job["pause"]["id"]}, expect=400)
+        self.api("/api/job/decide", {"job": job["id"], "choice": "other", "question": job["pause"]["id"]}, expect=400)
         self.api("/api/job/decide", {"job": "nope", "choice": "again"}, expect=400)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "stop"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "stop", "question": job["pause"]["id"]})
         failed = self.wait(job["id"])
         self.assertIn("la dejaste para después", failed["error"])
         self.assertEqual(failed["failed_stage_name"], "summary")
@@ -423,10 +423,10 @@ class CombinedTest(Paying):
         self.codex.change(script=[{"fail": QUOTA}])
         self.keys.save(OPENAI_KEY, "VisualMeetingTool/openai")
         job = self.start(max_cost=0.10)
-        self.api("/api/job/decide", {"job": job["id"], "choice": "key"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key", "question": job["pause"]["id"]})
         job = self.wait(job["id"])
         self.assertEqual((job["state"], job["pause"]["kind"]), ("paused", "cap"))
-        self.api("/api/job/decide", {"job": job["id"], "choice": "key"}, expect=400)  # not an answer to this question
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key", "question": job["pause"]["id"]}, expect=400)  # not an answer to this question
         self.assertEqual(self.openai.requests, [])
         self.app.runner.close()  # closing the window ends the wait
         self.assertIn("MeetingTool se cerró", self.wait(job["id"])["error"])

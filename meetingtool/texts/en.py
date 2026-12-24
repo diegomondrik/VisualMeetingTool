@@ -520,6 +520,7 @@ TEXTS = {
     "js.state.skipped": "not needed",
     "js.state.failed": "failed",
     "js.spent": "Spent: {spent} of an estimated cap of {ceiling} · {seconds} s",
+    "js.spent_before": "Earlier attempts at this meeting also used {before} of that cap.",
     "js.see_meeting": "See the meeting",
     "js.failed_at": "It failed at «{stage}»: {error}. The meeting was not added to the project and nothing was left "
                     "half done.",
@@ -583,7 +584,7 @@ TEXTS = {
         "OpenAI's lets you finish a summary if your ChatGPT quota runs out, only if you ask for it."),
     "app.request.training": (
         "confirm in Settings that OpenAI does not train on what you send through your ChatGPT subscription"),
-    "app.run.not_paused": "that meeting is not paused",
+    "app.run.not_paused": "that question is no longer waiting: reload the page to see how the meeting goes on",
     "app.run.stopped": "you left it for later when the ChatGPT quota ran out",
     "js.state.paused": "paused",
     "js.with_chatgpt": "with your ChatGPT",
@@ -682,6 +683,9 @@ TEXTS = {
     "app.caps.hint": (
         "When something could go over a cap, the application stops and asks you. They hold for what is paid with "
         "keys; your ChatGPT subscription adds nothing."),
+    "app.caps.unreadable": (
+        "the saved settings cannot be read ({path}): without them your caps are not known, so nothing paid is "
+        "sent until you save the caps again in Settings"),
     "app.caps.meeting": "Processing a meeting",
     "app.caps.meeting_hint": "Reading the images and writing the summary.",
     "app.caps.reviews": "Automatic reviews of a meeting",
@@ -729,6 +733,7 @@ TEXTS = {
         "could cost, {unknown}, so that you do not go over without knowing."),
     "app.cost.refused_hint": "A request whose answer is refused is paid too: that is why it is listed.",
     "app.cost.before": "Earlier attempts at this meeting also cost {paid}.",
+    "app.cost.unknown_before": "Of those attempts, it is not known if up to {unknown} was billed.",
     "app.cost.allowed": "You allowed up to {allowed}.",
     "app.cost.refused": "refused: {count}",
     "app.cost.unanswered": "no answer: {count}",

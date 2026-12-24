@@ -81,6 +81,7 @@ PROMPT_TOKENS = 1000
 RETRY_DELAYS = (30.0, 60.0)
 # 529: Anthropic's "overloaded"; 502 and 504: a gateway in between (the independent review of WI-2.0.0).
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504, 529})
+UNKNOWN_STATUS = frozenset({502, 504})  # a gateway gave up waiting: the service may have answered, and billed
 TIMEOUT = 300
 OUTPUT_NAME = "frames_read.md"
 # Where the accepted answers of paid requests are kept, by fingerprint (see call_checked).
@@ -273,6 +274,15 @@ def fingerprint(url, payload):
     return hashlib.sha256(f"{model}\n{sent}".encode("utf-8")).hexdigest()
 
 
+def _tokens(usage):
+    """The tokens an answer says it used (sent, written, thought), or None
+    when it does not say it with whole numbers that make sense."""
+    if not isinstance(usage, dict) or "promptTokenCount" not in usage:
+        return None
+    counts = [usage.get(name, 0) for name in ("promptTokenCount", "candidatesTokenCount", "thoughtsTokenCount")]
+    return counts if all(type(count) is int and 0 <= count < 10 ** 9 for count in counts) else None
+
+
 def _kept_answer(path, check):
     """check() of the answer kept at path, or None if there is none or it no
     longer passes the check."""
@@ -352,14 +362,13 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
             known = None  # no answer: it may have been billed in full
             refused, why = texts.Message("gemini.before.no_answer", reason=reason), reason
         if status == 200:
-            usage = answer.get("usageMetadata") if isinstance(answer, dict) else None
-            if isinstance(usage, dict) and "promptTokenCount" in usage:
-                counters["input"] += usage.get("promptTokenCount", 0)
-                counters["output"] += usage.get("candidatesTokenCount", 0)
-                counters["thinking"] += usage.get("thoughtsTokenCount", 0)
-                known = cost = token_cost(usage.get("promptTokenCount", 0),
-                                          usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0),
-                                          prices)
+            tokens = _tokens(answer.get("usageMetadata") if isinstance(answer, dict) else None)
+            if tokens is not None:
+                sent, written, thought = tokens
+                counters["input"] += sent
+                counters["output"] += written
+                counters["thinking"] += thought
+                known = cost = token_cost(sent, written + thought, prices)
                 # No tolerance: `worst` and the cost come from the same formula, so an answer that reached
                 # its estimate exactly is not an overrun, and one token more is.
                 if cost > worst and counters["overrun"] is None:
@@ -368,6 +377,8 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
                 known = None if channel is None else 0.0  # with no usage it is counted at its maximum
             if isinstance(answer, dict) and answer.get("modelVersion"):
                 counters["models"].add(str(answer["modelVersion"]))
+        elif channel is None and status in UNKNOWN_STATUS:
+            known = None
         counters["spent"] += worst if known is None else known
         if known is None:
             counters["unanswered"] += 1

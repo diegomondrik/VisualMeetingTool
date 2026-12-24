@@ -448,6 +448,8 @@ def _cost_block(view, run):
         notes.append(view.t("app.cost.unknown_hint", unknown=view.money(float(run["unknown_usd"]))))
     if run.get("paid_before_usd"):
         notes.append(view.t("app.cost.before", paid=view.money(float(run["paid_before_usd"]))))
+    if run.get("unknown_before_usd"):
+        notes.append(view.t("app.cost.unknown_before", unknown=view.money(float(run["unknown_before_usd"]))))
     if float(run.get("allowed_usd", 0)) > float(run.get("max_cost_usd", 0)):
         notes.append(view.t("app.cost.allowed", allowed=view.money(float(run["allowed_usd"]))))
     total = view.markup("app.cost.total_html", spent=_known(view, run),
@@ -460,7 +462,7 @@ def _cost_block(view, run):
             + "".join(f"<p class=\"hint\">{note}</p>" for note in notes) + "</section>")
 
 
-def _caps_block(view, caps):
+def _caps_block(view, caps, problem=None):
     rows = "".join(
         f"<label class=\"cap\"><b>{view.t(key)}</b><span>US$ <input name=\"{name}\" type=\"number\" required "
         f"min=\"{0.01 if name == 'meeting' else 0}\" max=\"{spending.CAP_TOP[name]:.0f}\" step=\"0.01\" "
@@ -470,6 +472,7 @@ def _caps_block(view, caps):
                                 ("project", "app.caps.project", "app.caps.project_hint"),
                                 ("month", "app.caps.month", "app.caps.month_hint")))
     return (f"<section class=\"card\"><h2>{view.t('app.caps.title')}</h2><p class=\"hint\">{view.t('app.caps.hint')}</p>"
+            + (f"<p class=\"bad\">{e(problem.text(view.language))}</p>" if problem is not None else "") +
             f"<form data-api=\"/api/caps\" data-then=\"reload\">{rows}"
             f"<button type=\"submit\">{view.t('app.caps.save')}</button>"
             "<p class=\"message\" role=\"status\"></p></form></section>")
@@ -767,7 +770,7 @@ def _key_block(view, provider, length):
 
 
 def settings_page(view, key_lengths, company, template_info=None, template_problem="", chosen_model=None,
-                  payment=None, caps=None, month=None):
+                  payment=None, caps=None, month=None, caps_problem=None):
     """`key_lengths` is each provider's saved key length (0 for none), by
     provider name; a number alone is Gemini's (as before amendment 1)."""
     if not isinstance(key_lengths, dict):
@@ -788,7 +791,7 @@ def settings_page(view, key_lengths, company, template_info=None, template_probl
             + _language_block(view) + _company_block(view, company)
             + _payment_block(view, way) + (_chatgpt_block(view, payment) if way != "keys" else "")
             + _model_block(view, chosen_model or providers.DEFAULT_MODEL, way)
-            + _caps_block(view, caps or spending.CAPS)
+            + _caps_block(view, caps or spending.CAPS, caps_problem)
             + _month_block(view, caps or spending.CAPS, month or {"month": spending.this_month(), "projects": []})
             + f"<section class=\"card\"><h2>{view.t('app.key.title')}</h2>"
             f"<p class=\"hint\">{view.t(KEYS_INTRO[way])}</p>{keys}"

@@ -120,7 +120,7 @@ class SolRunTest(SolRun):
         job = self.process(max_cost=0.2)
         self.assertEqual((job["state"], job["pause"]["kind"]), ("paused", "cap"), job["error"])
         self.assertEqual(self.openai.requests, [])
-        self.api("/api/job/decide", {"job": job["id"], "choice": "allow"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "allow", "question": job["pause"]["id"]})
         self.assertEqual(self.wait(job["id"])["state"], "done")
         self.assertEqual(len(self.openai.requests), 1)
 

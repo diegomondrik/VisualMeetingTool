@@ -150,7 +150,7 @@ class PausedConversationTest(Paying):
 
     def test_it_goes_on_with_the_plan_and_google_is_never_asked(self):
         job = self.paused()
-        self.api("/api/job/decide", {"job": job["id"], "choice": "again"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "again", "question": job["pause"]["id"]})
         job = self.wait(job["id"])
         self.assertEqual(job["state"], "done", job["error"])
         self.assertEqual(self.fake.requests, [])
@@ -159,7 +159,7 @@ class PausedConversationTest(Paying):
     def test_it_can_end_with_the_persons_key(self):
         self.openai.default = lambda body: openai_answer(conversation_summary())
         job = self.paused()
-        self.api("/api/job/decide", {"job": job["id"], "choice": "key"})
+        self.api("/api/job/decide", {"job": job["id"], "choice": "key", "question": job["pause"]["id"]})
         job = self.wait(job["id"])
         self.assertEqual(job["state"], "done", job["error"])
         self.assertEqual(len(self.openai.requests), 1)
