@@ -181,6 +181,7 @@ OUTSIDE_RAISES = {
     ("meetingtool/frames/similarity.py", "ValueError"): "a programming error: two images of different sizes",
     ("meetingtool/summary/qa.py", "ValueError"): "caught on the next line and said as meeting.bad_date",
     ("meetingtool/report/__main__.py", "argparse.ArgumentTypeError"): "the terminal's argument parser says it",
+    ("meetingtool/app/media.py", "library.NotFound"): "never said: the server answers app.not_found (WI-3.0.0-3)",
     ("meetingtool/app/library.py", "NotFound"): "never said: the server answers app.not_found",
     ("meetingtool/app/server.py", "library.NotFound"): "never said: the server answers app.not_found",
     ("meetingtool/app/jobs.py", "library.NotFound"): "never said: the server answers app.not_found (WI20)",
@@ -196,12 +197,14 @@ SCRIPT_TECHNICAL = {
     "Content-Type", "application/json", "application/octet-stream", "same-origin", "file", "radio", "submit",
     "form[data-api]", "project", "/p/", "button[data-open]", "click", "/api/open", "?name=", "template",
     "/api/template", "logo", "/api/logo", "process", "button[type=submit]", "summary",
-    "/api/upload?kind=transcript&name=", "/api/upload?kind=recording&name=", "/api/process", "/job/", "td", "h2",
+    "/api/upload?kind=transcript&name=", "/api/process", "/job/", "td", "h2",
     "/api/upload?kind=notes&name=",  # WI-2.0.0: a participant's notes
     "table", "list", "tr", "th", "stage ", "pending", "skipped", "", " s", "done", "p", "a", "button", "/m/",
     "failed", "hint detail", "/new", "job", "/api/jobs/", "running", "/api/running", "DOMContentLoaded", " — ",
     "hint kept", "span", "message", "role", "status", "checkbox", "paused", "again", "key", "stop", "div", "b", "notice", "actions", "hint", "secondary",
     " ", "/api/job/decide",  # WI-3.0.0-2: a run waiting for the plan's quota
+    "button[data-show], button[data-hide]", "button[data-show]", "images", "input[data-mb]", "change", "[data-use]",
+    "choose-video", "clear-video", "video-path", "/api/video/choose", "screen",  # WI-3.0.0-3: the video and the images
     "/api/kept/discard",  # WI20: what a failed run kept
 }
 

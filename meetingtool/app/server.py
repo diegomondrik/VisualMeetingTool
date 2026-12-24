@@ -37,7 +37,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from meetingtool import texts
-from meetingtool.app import company, jobs, library, pages
+from meetingtool.app import company, jobs, library, media, pages
 from meetingtool.channels import chatgpt
 from meetingtool.projects import store
 from meetingtool.reading import gemini
@@ -74,9 +74,9 @@ STATIC_TYPES = {"app.js": "text/javascript; charset=utf-8", "style.css": "text/c
 JSON_LIMIT = 1_000_000
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 EXAMPLE_NAME = pages.EXAMPLE_NAME
-UPLOAD_LIMITS = {"transcript": 50_000_000, "recording": 16_000_000_000, "template": 50_000_000,
+UPLOAD_LIMITS = {"transcript": 50_000_000, "template": 50_000_000,
                  "logo": company.LOGO_LIMIT, "notes": 20_000_000}
-UPLOAD_SUFFIXES = {"transcript": jobs.TRANSCRIPT_SUFFIXES, "recording": jobs.RECORDING_SUFFIXES,
+UPLOAD_SUFFIXES = {"transcript": jobs.TRANSCRIPT_SUFFIXES,
                    "template": (".docx", ".dotx"), "logo": company.LOGO_SUFFIXES, "notes": jobs.NOTES_SUFFIXES}
 # Uploads of the settings, each to its own address; a meeting's go to /api/upload.
 SETTING_UPLOADS = {"/api/template": "template", "/api/logo": "logo"}
@@ -340,7 +340,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 record = entry["record"]
                 base = f"/p/{quote(project_id)}/m/{quote(record['id'])}/f/"
                 return self._html(pages.result_page(view, record["title"], pages.project_crumbs(view, project),
-                                                    record, entry["result"], base, f"{project_id}/{record['id']}"))
+                                                    record, entry["result"], base, f"{project_id}/{record['id']}",
+                                                    project_id, media.video(record)))
             if parts[2] == "m" and len(parts) == 6 and parts[4] == "f":
                 name = report_name(library.meeting_record(data_dir, project_id, parts[3])["title"]) \
                     if parts[5] == library.REPORT_NAME else None
@@ -423,12 +424,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json({"discarded": True})
         if path == "/api/process":
             try:
-                request = jobs.check_request(data, data_dir, app.uploads, pages.meeting_types(), pages.languages())
+                request = jobs.check_request(data, data_dir, app.uploads, pages.meeting_types(), pages.languages(),
+                                             app.videos)
                 job = app.runner.start(request)
-            except (jobs.JobError, chatgpt.ChannelError):
-                app.uploads.discard([data.get("transcript"), data.get("recording"), data.get("notes")])
+            except (jobs.JobError, chatgpt.ChannelError, media.MediaError):
+                app.uploads.discard([data.get("transcript"), data.get("notes")])
                 raise
             return self._json({"job": job.id})
+        if path == "/api/video/choose":
+            chosen = app.videos.pick(self.view().say("app.video.choose_title"))
+            return self._json({"video": app.videos.add(chosen) if chosen else "", "path": str(chosen or "")})
+        if path in ("/api/meeting/video", "/api/meeting/video/same", "/api/images/delete"):
+            project_id, meeting_id = data.get("project"), data.get("meeting")
+            if not isinstance(project_id, str):
+                raise library.NotFound(path)
+            if path == "/api/images/delete":
+                media.delete_images(data_dir, project_id, data.get("meetings"))
+                return self._json({"deleted": True})
+            library.meeting_record(data_dir, project_id, meeting_id)  # NotFound before a dialog is opened
+            if path == "/api/meeting/video/same":
+                media.accept_video(data_dir, project_id, meeting_id)
+                return self._json({"changed": True})
+            chosen = app.videos.pick(self.view().say("app.video.choose_title"))
+            if chosen:
+                media.set_video(data_dir, project_id, meeting_id, chosen)
+            return self._json({"changed": bool(chosen)})
         if path == "/api/open":
             target = data.get("target", "")
             if not isinstance(target, str):
@@ -549,7 +569,7 @@ class App:
 
     def __init__(self, data_dir, *, port=0, token=None, read_key=None, save_key=None, delete_key=None,
                  endpoint=gemini.ENDPOINT, sleep=time.sleep, retry_delays=None, opener=None,
-                 default_language=texts.DEFAULT_LANGUAGE, endpoints=None, codex=None):
+                 default_language=texts.DEFAULT_LANGUAGE, endpoints=None, codex=None, choose_video=None):
         from meetingtool.reading import credentials
         from meetingtool.report import document
 
@@ -565,6 +585,7 @@ class App:
         self.remove_template, self.example_template = document.remove_template, document.example_template
         self.opener = opener or open_with_the_system
         self.uploads = jobs.Uploads(self.data_dir)
+        self.videos = media.Videos(self.data_dir, choose_video)
         self.runner = jobs.Runner(self.data_dir, self.read_key, endpoint=endpoint, sleep=sleep,
                                   retry_delays=retry_delays, endpoints=endpoints, codex=codex)
         self.httpd = Server((HOST, port), Handler)

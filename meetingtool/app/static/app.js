@@ -46,15 +46,12 @@ async function send(path, data) {
   return answer;
 }
 
-function upload(path, file, progress) {
+function upload(path, file) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("PUT", path);
     request.setRequestHeader("X-MeetingTool", "1");
     request.setRequestHeader("Content-Type", "application/octet-stream");
-    request.upload.onprogress = (event) => {
-      if (event.lengthComputable && progress) progress(Math.round((100 * event.loaded) / event.total));
-    };
     request.onload = () => {
       let answer = {};
       try { answer = JSON.parse(request.responseText); } catch (error) { answer = { error: text("js.unreadable") }; }
@@ -71,7 +68,8 @@ function fields(form) {
   for (const element of form.elements) {
     if (!element.name || element.type === "file") continue;
     if ((element.type === "radio" || element.type === "checkbox") && !element.checked) continue;
-    data[element.name] = element.value;
+    if (element.dataset.list) (data[element.name] = data[element.name] || []).push(element.value);
+    else data[element.name] = element.value;
   }
   return data;
 }
@@ -125,9 +123,71 @@ function settingForm(id, field, address, choose, checking) {
   });
 }
 
+// Blocks that show or hide with a button (what asks before the images are deleted).
+function shownBlocks() {
+  for (const button of document.querySelectorAll("button[data-show], button[data-hide]")) {
+    button.addEventListener("click", () => {
+      const block = document.getElementById(button.dataset.show || button.dataset.hide);
+      const opener = document.querySelector("button[data-show]");
+      block.hidden = !button.dataset.show;
+      opener.hidden = !block.hidden;
+    });
+  }
+}
+
+// The images of several meetings: the button says how many and how much, and asks before.
+function imagesForm() {
+  const form = document.getElementById("images");
+  if (!form) return;
+  const button = form.querySelector("button[type=submit]");
+  const draw = () => {
+    const chosen = Array.from(form.querySelectorAll("input[data-mb]")).filter((box) => box.checked);
+    const mb = chosen.reduce((sum, box) => sum + Number(box.dataset.mb), 0);
+    const values = { count: chosen.length, mb: mb };
+    button.disabled = !chosen.length;
+    button.textContent = !chosen.length ? text("js.images.choose") :
+      chosen.length === 1 ? text("js.images.delete_one", values) : text("js.images.delete", values);
+    form.dataset.confirm = chosen.length === 1 ? text("js.images.confirm_one", values) : text("js.images.confirm", values);
+  };
+  form.addEventListener("change", draw);
+  draw();
+}
+
+// What is used of the meeting, and the video, picked in the system's own dialog (the page never learns a path by itself).
+function meetingChoices(form) {
+  const draw = () => {
+    for (const element of form.querySelectorAll("[data-use]")) {
+      element.hidden = element.dataset.use !== form.elements.use.value;
+    }
+  };
+  form.addEventListener("change", draw);
+  draw();
+  const place = document.getElementById("video-path");
+  const clear = document.getElementById("clear-video");
+  const choose = (video, path) => {
+    form.elements.recording.value = video;
+    place.textContent = path || place.dataset.none;
+    clear.hidden = !video;
+  };
+  clear.addEventListener("click", () => choose("", ""));
+  const button = document.getElementById("choose-video");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    say(form, "");
+    try {
+      const answer = await send("/api/video/choose");
+      if (answer.video) choose(answer.video, answer.path);
+    } catch (error) {
+      say(form, error.message, true);
+    }
+    button.disabled = false;
+  });
+}
+
 function processForm() {
   const form = document.getElementById("process");
   if (!form) return;
+  meetingChoices(form);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = form.querySelector("button[type=submit]");
@@ -135,18 +195,13 @@ function processForm() {
     data.project = form.dataset.project;
     data.max_cost = Number(data.max_cost);
     const transcript = form.elements.transcript.files[0];
-    const recording = form.elements.recording.files[0];
     if (!transcript) return say(form, text("js.missing_transcript"), true);
-    if (data.format === "summary" && !recording) return say(form, text("js.summary_needs_video"), true);
+    if (data.use === "screen" && !data.recording) return say(form, text("js.screen_needs_video"), true);
     button.disabled = true;
     try {
       say(form, text("js.uploading_transcript"));
       data.transcript = (await upload("/api/upload?kind=transcript&name=" + encodeURIComponent(transcript.name),
         transcript)).upload;
-      if (recording) {
-        data.recording = (await upload("/api/upload?kind=recording&name=" + encodeURIComponent(recording.name),
-          recording, (percent) => say(form, text("js.uploading_video", { percent: percent })))).upload;
-      }
       const notes = form.elements.notes ? form.elements.notes.files[0] : null;
       if (notes) {
         say(form, text("js.uploading_notes"));
@@ -341,6 +396,8 @@ async function runningBanner() {
 
 document.addEventListener("DOMContentLoaded", () => {
   try { TEXTS = JSON.parse(document.body.dataset.texts || "{}"); } catch (error) { TEXTS = {}; }
+  shownBlocks();
+  imagesForm();
   apiForms();
   openButtons();
   settingForm("template", "template", "/api/template", "js.choose_template", "js.checking_template");

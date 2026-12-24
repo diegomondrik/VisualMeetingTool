@@ -1,7 +1,8 @@
 """Processing a meeting from start to end, as the commands do it in order.
 
 The stages are the commands' functions: the frames of the recording
-(meetingtool.frames, only with a recording), their reading (meetingtool.reading,
+(meetingtool.frames, only with a recording, read where it is and never
+copied, and not when the person asked for the conversation only), their reading (meetingtool.reading,
 only for the summary, which needs it), the summary or the register with what
 the project knows (meetingtool.summary), and the Word report
 (meetingtool.report). One spending meter is shared by the stages that pay, so
@@ -35,7 +36,7 @@ import time
 from pathlib import Path
 
 from meetingtool import disk, texts
-from meetingtool.app import company, library
+from meetingtool.app import company, library, media
 from meetingtool.channels import chatgpt
 from meetingtool.frames import transcript as transcript_module
 from meetingtool.projects import store
@@ -50,7 +51,9 @@ DEFAULT_MAX_COST_USD = providers.CEILING_FLOOR
 TRANSCRIPT_SUFFIXES = (".docx", ".txt")
 NOTES_SUFFIXES = TRANSCRIPT_SUFFIXES  # a participant's notes (WI-2.0.0), read as a transcript is
 NOTES_BY_LIMIT = 80
-RECORDING_SUFFIXES = (".mp4", ".mov", ".mkv", ".webm", ".avi", ".wmv", ".m4v")
+# What a run uses of the meeting (WI-3.0.0-3): the conversation and the screen, or the conversation alone, whose
+# video is not even opened.
+USES = ("screen", "conversation")
 # In a run's working folder: what it was asked, so that the same meeting processed again continues in it.
 KEPT_RECORD = "kept.json"
 STAGE_KEYS = {"frames": "app.stage.frames", "reading": "app.stage.reading", "summary": "app.stage.summary",
@@ -138,8 +141,9 @@ def _date(value):
     raise JobError("app.request.bad_date", value=value)
 
 
-def check_request(data, data_dir, uploads, meeting_types, languages):
-    """The processing request, checked before anything is done."""
+def check_request(data, data_dir, uploads, meeting_types, languages, videos=None):
+    """The processing request, checked before anything is done. `recording` is
+    the identifier of a video picked in this session (media.Videos)."""
     def text(name):
         value = data.get(name, "")
         if not isinstance(value, str):
@@ -167,13 +171,18 @@ def check_request(data, data_dir, uploads, meeting_types, languages):
     transcript = uploads.get(text("transcript"), TRANSCRIPT_SUFFIXES)
     if transcript is None:
         raise JobError("app.request.no_transcript")
-    recording = None
+    recording = recording_file = None
     if text("recording"):
-        recording = uploads.get(text("recording"), RECORDING_SUFFIXES)
-        if recording is None:
+        recording = videos.get(text("recording")) if videos is not None else None
+        recording_file = media.look(recording) if recording is not None else None
+        if recording_file is None:
             raise JobError("app.request.video_gone")
-    if kind == "summary" and recording is None:
-        raise JobError("app.request.summary_needs_video")
+        media.check_place(data_dir, recording)
+    use = text("use") or ("screen" if kind == "summary" or recording is not None else "conversation")
+    if use not in USES:
+        raise JobError("app.request.no_use", value=use)
+    if use == "screen" and recording is None:
+        raise JobError("app.request.screen_needs_video")
     notes = None
     if text("notes"):
         if kind != "summary":
@@ -209,7 +218,8 @@ def check_request(data, data_dir, uploads, meeting_types, languages):
     return {"project": project_id, "project_name": project["name"], "client": project.get("client") or "",
             "title": title, "date": date,
             "meeting_type": meeting_type or None, "language": language or None, "format": kind,
-            "transcript": transcript, "recording": recording, "notes": notes,
+            "transcript": transcript, "recording": recording, "recording_file": recording_file, "use": use,
+            "notes": notes,
             "notes_by": notes_by if notes is not None else "", "max_cost": float(max_cost), "model": model,
             "payment": payment}
 
@@ -236,7 +246,7 @@ class Uploads:
     run takes them. Named by the server, never by the page."""
 
     def __init__(self, data_dir):
-        self.folder = Path(data_dir) / ".meetingtool-uploads"
+        self.folder = Path(data_dir) / media.UPLOADS_DIR
         self.lock = threading.Lock()
 
     def clear(self):
@@ -259,7 +269,7 @@ class Uploads:
     def discard(self, names):
         """Remove the uploads of a request that was refused."""
         for name in names:
-            path = (self.get(name, TRANSCRIPT_SUFFIXES + NOTES_SUFFIXES + RECORDING_SUFFIXES)
+            path = (self.get(name, TRANSCRIPT_SUFFIXES + NOTES_SUFFIXES)
                     if isinstance(name, str) else None)
             if path is not None:
                 path.unlink(missing_ok=True)
@@ -312,8 +322,13 @@ def request_fingerprint(request):
     """What makes two requests the same meeting for continuing a kept run:
     the project, the format and the transcript's bytes. Each kept answer is
     used only for the exact same request to Gemini (gemini.call_checked), so
-    anything else that changed (the title, the recording) pays again."""
-    digest = hashlib.sha256(f"{request['project']}\n{request['format']}\n".encode("utf-8"))
+    anything else that changed (the title, the recording) pays again. A summary
+    of the conversation alone is another one, which leaves alone what a run
+    with the screen kept."""
+    kind = request["format"]
+    if kind == "summary" and request.get("use") == "conversation":
+        kind += "-conversation"
+    digest = hashlib.sha256(f"{request['project']}\n{kind}\n".encode("utf-8"))
     with open(request["transcript"], "rb") as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
@@ -342,6 +357,7 @@ def kept_runs(data_dir, project_id):
         paid = float(paid) if isinstance(paid, (int, float)) and not isinstance(paid, bool) else 0.0
         found.append({"run": run.name, "title": str(record.get("title", "")), "date": str(record.get("date", "")),
                       "format": str(record.get("format", "")), "failed_stage": str(record.get("failed_stage", "")),
+                      "use": str(record.get("use", "")),
                       "paid_usd": round(max(paid, kept_cost(run)), 4),
                       "failed_utc": str(record.get("failed_utc", ""))})
     return sorted(found, key=lambda run: run["failed_utc"], reverse=True)
@@ -487,7 +503,10 @@ class Runner:
     def start(self, request, wait=False):
         payment = request.get("payment", "keys")
         key = summary_key = ""
-        if payment != "chatgpt":
+        # A summary of the conversation alone has no frames to read, which is what Gemini's key is for there.
+        reads_nothing = request["format"] == "summary" and request.get("use") == "conversation"
+        if payment != "chatgpt" and not (reads_nothing and (uses_chatgpt(payment, "summary") or providers.MODELS[
+                request.get("model", gemini.MODEL)].provider is not providers.GEMINI)):
             key = self.read_key()
             if not key:
                 raise JobError("app.run.no_key")
@@ -627,7 +646,7 @@ class Runner:
             final = project_dir / library.RESULTS_DIR / work.name
             folder_name = f"{library.RESULTS_DIR}/{work.name}"
             kept.update(fingerprint=fingerprint, title=request["title"], date=request["date"],
-                        format=request["format"], started_utc=store._now_utc())
+                        format=request["format"], use=request.get("use", "screen"), started_utc=store._now_utc())
             disk.write_text(work / KEPT_RECORD, json.dumps(kept, ensure_ascii=False, indent=2) + "\n")
             transcript = work / f"transcript{request['transcript'].suffix.lower()}"
             os.replace(request["transcript"], transcript)
@@ -635,12 +654,11 @@ class Runner:
             if request.get("notes") is not None:
                 notes = work / f"notes{request['notes'].suffix.lower()}"
                 os.replace(request["notes"], notes)
-            if request["recording"] is not None:
-                recording = work / f"recording{request['recording'].suffix.lower()}"
-                os.replace(request["recording"], recording)
-                extracted = self._stage(job, "frames", lambda: extract_frames(recording, work,
+            conversation_only = request.get("use") == "conversation"
+            if request["recording"] is not None and not conversation_only:
+                # Read where it is: the meeting keeps its frames and where the video is, not a copy of it.
+                extracted = self._stage(job, "frames", lambda: extract_frames(request["recording"], work,
                                                                                transcript=str(transcript)))
-                recording.unlink()  # the meeting keeps its frames, not a copy of the recording
             else:
                 job.stages[0].state = "skipped"
                 extracted = None
@@ -651,11 +669,15 @@ class Runner:
                     return writer.worst_cost(
                         request["model"], transcript, read, request["language"], notes, title=request["title"],
                         date=request["date"], meeting_type=request["meeting_type"], notes_author=request["notes_by"],
+                        conversation_only=conversation_only,
                         knowledge=store.knowledge_context(self.data_dir, request["project"]))
                 except (texts.Failure, OSError):
                     return float("inf")  # the summary will say what is wrong; nothing more is spent before
 
-            if request["format"] == "summary":
+            if request["format"] == "summary" and conversation_only:
+                job.stages[1].state = "skipped"
+                job.summary_cost = lambda: summary_cost({})
+            elif request["format"] == "summary":
                 self._paid_stage(job, "reading", reader, lambda channel: gemini.read_frames(
                     work, key, endpoint=self.endpoint, retry_delays=self.retry_delays, sleep=self.sleep,
                     max_cost_usd=request["max_cost"], counters=job.counters, channel=channel,
@@ -672,12 +694,13 @@ class Runner:
 
             if request["format"] == "qa":
                 write, chosen, asked = qa.write_register, {"endpoint": self.endpoint}, reader
+                chosen["conversation_only"] = conversation_only
             else:  # the model chosen in Settings, with its provider's key and address (amendment 1)
                 model_id = request.get("model", gemini.MODEL)
                 provider = providers.MODELS[model_id].provider
                 write, asked = writer.write_summary, model_id if uses_chatgpt(payment, "summary") else None
                 chosen = {"model": model_id, "endpoint": self.endpoint if provider is providers.GEMINI
-                          else self.endpoints.get(provider.name)}
+                          else self.endpoints.get(provider.name), "conversation_only": conversation_only}
 
             def write_key(channel):
                 if channel is not None:
@@ -696,7 +719,7 @@ class Runner:
                 work, title=request["title"], date=request["date"], project_name=request["project_name"],
                 client=request["client"], meeting_type=request["meeting_type"], data_dir=self.data_dir))
             phase = "saving"
-            run = {"format": request["format"], "language": written.language,
+            run = {"format": request["format"], "use": request.get("use", "screen"), "language": written.language,
                    "meeting_type": request["meeting_type"] or "", "payment": payment,
                    "max_cost_usd": request["max_cost"],
                    "cost_usd": round(job.counters["spent"], 4), "seconds": round(time.monotonic() - job.started, 1),
@@ -720,6 +743,8 @@ class Runner:
             os.replace(work, final)
             moved = True
             later["kwargs"]["transcript"] = str(final / transcript.name)
+            if request["recording"] is not None:
+                later["kwargs"].update(recording=str(request["recording"]), recording_file=request["recording_file"])
             if notes is not None:
                 later["kwargs"]["notes"] = str(final / notes.name)
             record = store.add_meeting(*later["args"], **later["kwargs"], meeting_folder=folder_name)
@@ -767,6 +792,6 @@ class Runner:
                 job.kept = {"run": work.name, "paid_usd": record["paid_usd"]}
             else:
                 shutil.rmtree(work, ignore_errors=True)
-        for leftover in (request["transcript"], request["recording"], request.get("notes")):
+        for leftover in (request["transcript"], request.get("notes")):  # never the recording: it is the person's
             if leftover is not None and leftover.exists():
                 leftover.unlink()

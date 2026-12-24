@@ -14,7 +14,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from meetingtool import texts
-from meetingtool.app import company, jobs, server, window
+from meetingtool.app import company, jobs, media, server, window
 from meetingtool.projects import store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -148,7 +148,6 @@ class ItIsTrueTest(unittest.TestCase):
         self.assertIn("US$1.50", VISIBLE)
         limits = server.UPLOAD_LIMITS
         self.assertIn(f"Up to {limits['transcript'] // 1_000_000} MB", VISIBLE)
-        self.assertIn(f"up to {limits['recording'] // 1_000_000_000} GB", VISIBLE)
         self.assertIn("up to 1 MB", VISIBLE)  # the logo
         limit = re.search(r"0 < max_cost <= (\d+)", inspect.getsource(jobs.check_request)).group(1)
         self.assertIn(f"above 0 and up to {limit}", VISIBLE)
@@ -156,7 +155,7 @@ class ItIsTrueTest(unittest.TestCase):
         self.assertEqual(company.LOGO_LIMIT, 1024 * 1024)
 
     def test_the_files_it_accepts_are_the_ones_the_program_accepts(self):
-        for suffix in jobs.RECORDING_SUFFIXES:
+        for suffix in media.VIDEO_SUFFIXES:
             self.assertIn(suffix, VISIBLE)
         for suffix in jobs.TRANSCRIPT_SUFFIXES:
             self.assertIn(suffix, VISIBLE)

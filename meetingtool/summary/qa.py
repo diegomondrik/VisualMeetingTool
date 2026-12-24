@@ -86,7 +86,7 @@ LABELS = {
            "number": "N.º", "question": "Pregunta", "minute": "Minuto", "status": "Estado", "deadline": "Plazo",
            "asked_by": "Planteó", "answer": "Respuesta", "agreement": "Acuerdo", "open": "Pendiente",
            "support": "Apoyo", "verbal": "sólo verbal", "screen": "con pantalla", "seen": "Lo visto en pantalla",
-           "no_image": "sin imagen disponible.", "unknown": "no se sabe", "no_date": "sin fecha dicha", "to": "a",
+           "no_image": "sin imagen disponible.", "unseen": "no verificado: no se miró la pantalla.", "unknown": "no se sabe", "no_date": "sin fecha dicha", "to": "a",
            "no_answer": "nadie respondió en la reunión.", "none": "Nada de esto se dijo en la reunión.",
            "no_questions": "No se planteó ninguna pregunta en la reunión.", "no_pending": "Ninguno.",
            "statuses": {"resolved": "Resuelta", "resolved_with_caveat": "Resuelta con salvedad",
@@ -97,7 +97,7 @@ LABELS = {
            "number": "No.", "question": "Question", "minute": "Minute", "status": "Status", "deadline": "Deadline",
            "asked_by": "Raised by", "answer": "Answer", "agreement": "Agreement", "open": "Pending",
            "support": "Support", "verbal": "verbal only", "screen": "on screen", "seen": "Seen on screen",
-           "no_image": "no image available.", "unknown": "unknown", "no_date": "no date said", "to": "to",
+           "no_image": "no image available.", "unseen": "not verified: the screen was not looked at.", "unknown": "unknown", "no_date": "no date said", "to": "to",
            "no_answer": "nobody answered in the meeting.", "none": "None of this was said in the meeting.",
            "no_questions": "No question was raised in the meeting.", "no_pending": "None.",
            "statuses": {"resolved": "Resolved", "resolved_with_caveat": "Resolved with a caveat",
@@ -818,10 +818,12 @@ def _cell(text):
     return _line(text).replace("|", "/")
 
 
-def render(questions, knowledge, seen, language):
-    """The register as the Markdown the Word report reads."""
+def render(questions, knowledge, seen, language, conversation_only=False):
+    """The register as the Markdown the Word report reads; with
+    `conversation_only`, it opens by saying that nobody looked at the screen."""
     labels = LABELS[language]
-    lines = [f"## {labels['questions']}", ""]
+    lines = [f"**{texts.Message('qa.notice.conversation').text(language)}**", ""] if conversation_only else []
+    lines += [f"## {labels['questions']}", ""]
     if questions:
         lines += [f"| {labels['number']} | {labels['question']} | {labels['minute']} | {labels['status']} |",
                   "|---|---|---|---|"]
@@ -847,7 +849,7 @@ def render(questions, knowledge, seen, language):
         lines.append(f"- **{labels['support']}:** {support}")
         if q.screen:
             entry = seen.get(q.id)
-            lines.append(f"- **{labels['seen']}:** {_line(entry['seen']) if entry else labels['no_image']}")
+            lines.append(f"- **{labels['seen']}:** {_line(entry['seen']) if entry else labels['unseen' if conversation_only else 'no_image']}")
             lines += [f"  - [{name}]" for name in (entry["frames"] if entry else [])]
     lines += ["", f"## {labels['knowledge']}"]
     for group in KNOWLEDGE:
@@ -945,10 +947,11 @@ def _write(path, text):
 def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
                    meeting_type=None, language=None, recording=None, endpoint=gemini.ENDPOINT, model=gemini.MODEL,
                    max_cost_usd=writer.MAX_COST_USD, retry_delays=gemini.RETRY_DELAYS, sleep=time.sleep,
-                   counters=None, add_meeting=None, channel=None):
+                   counters=None, add_meeting=None, channel=None, conversation_only=False):
     """Write the register as summary.md in frames_dir (with qa.json, and the
     reading of the frames it read), only once every request succeeded.
-    `counters`, `add_meeting` and `channel` are as for writer.write_summary."""
+    `counters`, `add_meeting` and `channel` are as for writer.write_summary.
+    `conversation_only` says in it that no image was used."""
     gemini.check_key(key)
     frames_dir = Path(frames_dir)
     if not frames_dir.is_dir():
@@ -1071,7 +1074,7 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
             worst, texts.Message("qa.where.seen"), retry_delays, sleep, counters, max_cost_usd, revising,
             keep=frames_dir / gemini.KEPT_DIR, channel=channel), refusals)
 
-    markdown = render(questions, grouped, seen, language)
+    markdown = render(questions, grouped, seen, language, conversation_only)
     writer.check_frames(markdown, {path.name for path in frames})
     record = {"language": language, "meeting_type": meeting_type or "", "knowledge": grouped,
               "questions": [dict(dataclasses.asdict(q), answers=[{"speaker": s, "text": t} for s, t in q.answers],

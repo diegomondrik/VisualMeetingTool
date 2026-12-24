@@ -199,14 +199,15 @@ def _parse_date(value):
 
 
 def add_meeting(data_dir, project_id, title, date, meeting_type="", recording="", transcript="",
-                summary="", key_points=(), meeting_folder="", notes="", notes_by=""):
+                summary="", key_points=(), meeting_folder="", notes="", notes_by="", recording_file=None):
     """Add a meeting to a project, rebuild its knowledge file, and return the
     meeting record. _project_dir checks the project's own folder, which also
     covers a data folder inside a git work tree. `meeting_folder`, the meeting's
     own folder relative to the project's (the application's results), is
     recorded only when given: a meeting added from the terminal has none. So
     are a participant's notes (`notes`, their file) and who took them
-    (`notes_by`), WI-2.0.0."""
+    (`notes_by`), WI-2.0.0, and the recording's size and date when it was used
+    (`recording_file`, meetingtool.app.media.signature), WI-3.0.0-3."""
     folder = _project_dir(data_dir, project_id)
     iso_date = _parse_date(date)
     if iso_date is None:
@@ -220,12 +221,15 @@ def add_meeting(data_dir, project_id, title, date, meeting_type="", recording=""
         "title": title.strip(),
         "date": iso_date,
         "meeting_type": meeting_type.strip(),
-        "recording": str(Path(recording).resolve()) if recording else "",
+        # With its size known (the application's), its place is whole already: asking its disk again could wait long.
+        "recording": "" if not recording else str(recording) if recording_file else str(Path(recording).resolve()),
         "transcript": str(Path(transcript).resolve()) if transcript else "",
         "summary": summary.strip(),
         "key_points": [point.strip() for point in key_points if point.strip()],
         "added_utc": _now_utc(),
     }
+    if recording_file:
+        record["recording_file"] = recording_file
     if meeting_folder:
         record["folder"] = meeting_folder
     if notes:
@@ -251,6 +255,18 @@ def add_meeting(data_dir, project_id, title, date, meeting_type="", recording=""
             # Whole or not at all: a meeting the knowledge cannot take is not kept.
             shutil.rmtree(meetings / meeting_id, ignore_errors=True)
             raise
+    return record
+
+
+def change_meeting(data_dir, project_id, meeting_id, **fields):
+    """Change fields of a meeting's record that its project's knowledge does
+    not say (where its video is, its images deleted); the changed record."""
+    with data_lock(data_dir):
+        record = read_meeting(data_dir, project_id, meeting_id)
+        if record is None:
+            raise ProjectError("projects.no_meeting", meeting=meeting_id)
+        record.update(fields)
+        _write_json(_project_dir(data_dir, project_id) / "meetings" / meeting_id / "meeting.json", record)
     return record
 
 

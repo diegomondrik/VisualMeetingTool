@@ -278,7 +278,7 @@ TEXTS = {
     "app.project.context_save": "Guardar el contexto",
     "app.kept.title": "Guardado de corridas que fallaron",
     "app.kept.hint": "Lo que se pagó en una corrida que falló queda acá, para que procesar de nuevo la misma "
-                     "reunión (la misma transcripción y el mismo formato) no lo vuelva a pagar. Descartarlo no "
+                     "reunión (la misma transcripción, el mismo formato y la misma elección de usar o no la pantalla) no lo vuelva a pagar. Descartarlo no "
                      "se puede deshacer.",
     "app.kept.discard": "Descartar",
     "app.kept.confirm": "¿Descartar lo guardado de «{title}»? Procesarla de nuevo lo volvería a pagar.",
@@ -324,7 +324,6 @@ TEXTS = {
     "app.new.transcript": "Transcripción",
     "app.new.transcript_hint": "(el .docx de Teams, o un .txt con líneas [HH:MM:SS])",
     "app.new.recording": "Video",
-    "app.new.recording_hint": "(opcional: sin video sólo se puede hacer preguntas y respuestas)",
     "app.new.optional": "Opcional",
     "app.new.notes": "Notas de un participante",
     "app.new.notes_hint": "(un .docx o .txt: el resumen las usa como segunda fuente y muestra dónde no coinciden con la grabación)",
@@ -451,7 +450,6 @@ TEXTS = {
     "app.request.no_language": "no hay un idioma {value!r}",
     "app.request.no_format": "no hay un formato {value!r}",
     "app.request.no_transcript": "falta la transcripción (un .docx de Teams o un .txt con líneas [HH:MM:SS])",
-    "app.request.video_gone": "el video subido ya no está: subilo de nuevo",
     "app.request.notes_gone": "las notas subidas ya no están: subilas de nuevo",
     "app.request.notes_only_summary": "las notas van con el resumen: el registro de preguntas no las usa",
     "app.request.notes_by_too_long": "quién tomó las notas tiene más de {limit} caracteres",
@@ -459,8 +457,6 @@ TEXTS = {
     "app.request.qa_needs_speakers": "el registro de preguntas y respuestas necesita saber quién preguntó y quién "
                                      "respondió, y esta transcripción no dice quién habla (cada hora está sola en "
                                      "su renglón): elegí el formato resumen",
-    "app.request.summary_needs_video": "el resumen necesita el video, para leer lo que se mostró; sin video, elegí el "
-                                       "formato preguntas y respuestas",
     "app.request.bad_ceiling": "el techo de gasto tiene que ser un número de dólares mayor que 0 y hasta 5",
     "app.request.project_not_text": "el nombre y el cliente son texto",
     "app.run.no_key": "no hay una clave de Gemini guardada: guardala en Ajustes",
@@ -520,10 +516,8 @@ TEXTS = {
     "js.choose_logo": "Elegí el logo.",
     "js.checking_logo": "Revisando el logo…",
     "js.missing_transcript": "Falta la transcripción.",
-    "js.summary_needs_video": "El resumen necesita el video. Sin video, elegí preguntas y respuestas.",
     "js.uploading_transcript": "Subiendo la transcripción…",
     "js.uploading_notes": "Subiendo las notas…",
-    "js.uploading_video": "Subiendo el video… {percent} %",
     "js.starting": "Empezando…",
     "js.col.stage": "Etapa",
     "js.col.state": "Estado",
@@ -614,4 +608,81 @@ TEXTS = {
     "js.pause.key": "Terminar con mi clave de OpenAI (unos {cost})",
     "js.pause.stop": "Dejarla para después",
     "js.pause.never": "La aplicación nunca pasa sola a una clave paga: solo si tocás el botón de la clave.",
+    # WI-3.0.0-3: the conversation alone, where the video is, and the images to delete.
+    "app.request.video_gone": "no se encuentra el video: elegilo de nuevo",
+    "app.request.screen_needs_video": (
+        "para usar la pantalla hace falta el video: elegilo, o elegí «Solo conversación»"),
+    "js.screen_needs_video": "Para usar la pantalla hace falta el video. Elegilo, o elegí «Solo conversación».",
+    "summary.notice.conversation": "Este resumen se hizo solo con la conversación: no se miró la pantalla.",
+    "projects.no_meeting": "el proyecto no tiene una reunión {meeting!r}",
+    "app.request.no_use": "no se puede usar {value!r} de la reunión",
+    "app.use.title": "¿Qué se usa de la reunión?",
+    "app.use.screen": "Conversación y pantalla",
+    "app.use.screen_what": "Se eligen imágenes del video y la IA las lee. Necesita el video.",
+    "app.use.conversation": "Solo conversación",
+    "app.use.conversation_what": "No se saca ni se envía ninguna imagen, aunque haya video. Cuesta menos.",
+    "app.use.unverified": (
+        "Cuando alguien diga «este valor de acá» sin nombrarlo, el resultado va a avisar que ese dato no se pudo "
+        "verificar porque no se miró la pantalla."),
+    "app.new.recording_optional": "(opcional)",
+    "app.new.recording_read": "Se lee desde donde está, sin copiarlo. La aplicación recuerda el lugar.",
+    "app.new.recording_unopened": (
+        "El video no se abre: solo se guarda dónde está, por si después querés revisar una parte."),
+    "app.new.sent_screen_html": (
+        "<strong>Se envía a la IA:</strong> la transcripción, las notas si las agregás, lo que el proyecto ya "
+        "sabe y hasta 150 imágenes del video."),
+    "app.new.sent_conversation_html": (
+        "<strong>Se envía a la IA:</strong> la transcripción, las notas si las agregás y lo que el proyecto "
+        "ya sabe. <strong>Ninguna imagen.</strong>"),
+    "app.video.choose": "Elegir…",
+    "app.video.choose_title": "Elegí el video de la reunión",
+    "app.video.change": "Cambiar…",
+    "app.video.clear": "Quitar",
+    "qa.notice.conversation": "Este registro se hizo solo con la conversación: no se miró la pantalla.",
+    "app.video.not_chosen": "ninguno elegido",
+    "app.video.dialog_open": "ya hay una ventana abierta para elegir el video: elegilo ahí o cerrala",
+    "app.video.working_folder": (
+        "ese video está en una carpeta de trabajo de la aplicación, que se vacía sola: movelo a otra carpeta y elegilo ahí"),
+    "app.video.dialog_failed": "no se pudo abrir la ventana de Windows para elegir el video (código {code})",
+    "app.video.windows_only": "elegir el video sólo funciona en Windows",
+    "app.media.title": "Video e imágenes",
+    "app.video.unknown": "La aplicación no sabe dónde está el video de esta reunión.",
+    "app.video.there": "Está en su lugar",
+    "app.video.missing": "No se encuentra en",
+    "app.video.missing_hint": "Se movió, se borró o el disco no está conectado. El informe no cambia.",
+    "app.video.changed": "El archivo cambió",
+    "app.video.changed_hint": "No es igual al que se eligió para esta reunión (tiene otro tamaño o fecha).",
+    "app.video.same": "Es el mismo, usarlo",
+    "app.video.search": "Buscar el video…",
+    "app.images.title": "Imágenes",
+    "app.images.count": "{count} imágenes · {mb} MB",
+    "app.images.mb": "{mb} MB",
+    "app.images.none": "Esta reunión no guardó imágenes.",
+    "app.images.deleted": "Borradas el {day}. El Word conserva las suyas.",
+    "app.images.delete": "Borrar las imágenes",
+    "app.images.cancel": "Cancelar",
+    "app.images.ask": "¿Borrar las {count} imágenes de «{title}»?",
+    "app.images.ask_frees": (
+        "Se liberan {mb} MB. No se pueden recuperar sin volver a procesar la reunión, y eso puede volver a pagarse."),
+    "app.images.ask_stays": (
+        "Queda igual: el Word, con sus imágenes adentro, el resumen, la transcripción y tu video."),
+    "app.images.ask_changes": "Cambia: en esta pantalla el resumen se ve sin imágenes.",
+    "app.images.none_chosen": "elegí al menos una reunión",
+    "app.images.not_all": (
+        "no se pudieron borrar {left} imágenes, quizás porque otro programa las tiene abiertas: cerralo y "
+        "probá de nuevo"),
+    "app.images.space": "Espacio que ocupan las imágenes",
+    "app.images.total_one": "1 reunión con imágenes · {mb} MB en total",
+    "app.images.total": "{count} reuniones con imágenes · {mb} MB en total",
+    "app.images.space_hint": "Pregunta antes de borrar. Nunca borra sola. El Word conserva las suyas.",
+    "app.col.space": "Espacio",
+    "js.images.choose": "Elegí reuniones para borrar sus imágenes",
+    "js.images.delete_one": "Borrar las imágenes de 1 reunión ({mb} MB)",
+    "js.images.delete": "Borrar las imágenes de {count} reuniones ({mb} MB)",
+    "js.images.confirm_one": (
+        "¿Borrar las imágenes de 1 reunión? Se liberan {mb} MB y no se pueden recuperar sin volver a "
+        "procesarla. El Word, el resumen, la transcripción y el video quedan igual."),
+    "js.images.confirm": (
+        "¿Borrar las imágenes de {count} reuniones? Se liberan {mb} MB y no se pueden recuperar sin volver a "
+        "procesarlas. Los Word, los resúmenes, las transcripciones y los videos quedan igual."),
 }
