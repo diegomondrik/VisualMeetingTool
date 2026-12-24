@@ -770,7 +770,16 @@ TEXTS = {
     "app.model.asked": "Asked which models they have: {names}.",
     "app.model.failed": "No answer from: {names}. Try again later.",
     "app.model.new_hint": "Looking costs nothing and sends no data of your meetings. Your models do not change until you "
-                          "choose another.",
+                          "choose another. If one is withdrawn from the list, the one that takes its place is said "
+                          "here.",
+    "app.model.replaced": "{old} was withdrawn from the list. {new} is used now.",
+    "app.model.lost": "{model} is no longer in the list of models: choose another one in Settings, under AI models, before "
+                      "processing a meeting",
+    "app.model.payment_lost": "the way of paying you chose is not available any more: choose another one in Settings "
+                              "before processing a meeting",
+    "app.run.models_changed": "the list of models has just changed: start again",
+    "app.model.way_gone": "the new list does not allow your way of paying: the list and the models of before stay",
+    "app.model.search_again": "another search ended first: look again",
     "models.invalid": "the list of models cannot be used: {what} is wrong",
     "models.newer": "the list of models is for a newer version of MeetingTool: update the application",
     "models.not_fetched": "the list of models could not be fetched: check the internet connection",

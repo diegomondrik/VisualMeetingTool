@@ -41,8 +41,14 @@ The list of models (`meetingtool/models/catalog.json`, read by `models.check`):
   paying other than the first three is offered only if it is there: that is
   how "Claude only" is turned on or off.
 - Settings brings the list published in `main` (`company.find_models`,
-  `models.fetch`) and uses it if its `revision` is higher: raise `revision`
-  and `updated` in every change. No model in use changes by itself.
+  `models.fetch`) and uses it if its `revision` is higher: raise `revision` and
+  `updated` in every change. No model in use changes by itself, except one that
+  is taken out: its place goes to the one `successors` names (of the same
+  company), or to the recommended one, and Settings says it. If that one is of
+  another company, the application asks the person to choose before it
+  processes a meeting. A price under a quarter of the one the installed version
+  carries is refused as a mistake. Do not take a way of paying out once it was
+  published: whoever uses it refuses the whole list.
 - `reviewed` is the newest version somebody looked at of each provider: the
   models later than it are shown as not tested (`models.unreviewed`). When a
   new one is looked at and discarded, raise it.

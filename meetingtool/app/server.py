@@ -364,7 +364,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         the last search found."""
         data_dir = self.app.data_dir
         return {"chosen": {task: company.task_model(data_dir, task) for task in models.TASKS},
-                "found": company.models_found(data_dir)}
+                "found": company.models_found(data_dir), "lost": company.lost(data_dir)}
 
     def _payment(self):
         """What Settings shows of how the AI is paid; Codex is looked for only

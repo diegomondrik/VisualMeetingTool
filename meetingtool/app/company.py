@@ -112,7 +112,11 @@ def set_language(data_dir, code):
 # in use says which of them can be offered.
 def payment(data_dir):
     """The way chosen in Settings; keys, as always, until one is."""
-    chosen = _read(data_dir).get("payment")
+    return _payment(_read(data_dir))
+
+
+def _payment(settings):
+    chosen = settings.get("payment")
     return chosen if isinstance(chosen, str) and chosen in providers.CATALOG.ways() else "keys"
 
 
@@ -140,6 +144,34 @@ def task_model(data_dir, task):
     return providers.CATALOG.choice(way, task, _chosen(_read(data_dir), way, task))
 
 
+def lost(data_dir):
+    """What was chosen and the list in use does not have, so that the person
+    has to choose again before a meeting is sent: {"payment": True} for the
+    way of paying, or {task: the id chosen}. Taking the recommended ones
+    without asking could send the meeting to another company."""
+    settings = _read(data_dir)
+    chosen, catalog = settings.get("payment"), providers.CATALOG
+    if isinstance(chosen, str) and chosen in models.WAYS and chosen not in catalog.ways():
+        return {"payment": True}
+    way, found = _payment(settings), {}
+    kept = settings.get("models")
+    kept = kept.get(way) if isinstance(kept, dict) else None
+    for task in models.TASKS if isinstance(kept, dict) else ():
+        model_id = kept.get(task)
+        if isinstance(model_id, str) and catalog.successors.get(model_id, model_id) not in catalog.options(way, task):
+            found[task] = model_id[:80]
+    return found
+
+
+def check_choices(data_dir):
+    """SettingsError if what was chosen is not in the list any more (lost)."""
+    found = lost(data_dir)
+    if "payment" in found:
+        raise SettingsError("app.model.payment_lost")
+    if found:
+        raise SettingsError("app.model.lost", model=", ".join(sorted(set(found.values()))))
+
+
 def summary_model(data_dir):
     return task_model(data_dir, "summary")
 
@@ -165,13 +197,16 @@ def set_models(data_dir, chosen):
 
 def recommended_models(data_dir):
     """Go back to the recommended models for the way of paying in use."""
-    way = payment(data_dir)
 
     def change(settings):
-        kept = settings.get("models")
-        settings["models"] = {name: value for name, value in kept.items() if name != way} if isinstance(
-            kept, dict) else {}
-        settings.pop("summary_model", None)
+        way, kept = _payment(settings), settings.get("models")
+        kept = {name: value for name, value in kept.items() if name != way} if isinstance(kept, dict) else {}
+        old = settings.pop("summary_model", None)
+        if old is not None:  # one for every way, in an earlier version: the other ones keep it
+            for name in providers.CATALOG.ways():
+                if name != way:
+                    kept[name] = {"summary": old} | (kept[name] if isinstance(kept.get(name), dict) else {})
+        settings["models"] = kept
 
     _change(data_dir, change)
 
@@ -180,12 +215,15 @@ def find_models(data_dir, read_key, fetcher=models.get, idle=contextlib.nullcont
     """Bring the published list of models, and ask the providers whose key is
     saved which ones they have that nobody has reviewed. What each task uses
     does not change: where another model comes to be recommended, the one in
-    use is kept as the person's choice. What was found is kept to be shown.
+    use is kept as the person's choice. For one the new list no longer has,
+    what took its place is shown if it is of the same company; if not, the
+    person has to choose (lost). A list without the way of paying in
+    use is refused, because another way sends the meetings to other companies.
+    What was found is kept to be shown.
     `idle` gives a context in which no meeting is being processed: the list
     changes inside it."""
     caps(data_dir, paying=True)  # settings that cannot be read are not written over: say so before anything
-    before, way = providers.CATALOG, payment(data_dir)
-    in_use = {task: task_model(data_dir, task) for task in models.TASKS}
+    before = providers.CATALOG
     found, text = models.fetch(before, fetcher)
     news = [{"way": name, "task": task, "id": model_id} for name in found.ways() for task in models.TASKS
             for model_id in found.options(name, task) if found.tested(name, task, model_id)
@@ -204,29 +242,52 @@ def find_models(data_dir, read_key, fetcher=models.get, idle=contextlib.nullcont
             failed.append(name)
 
     def change(settings):
+        # Read here, and not before the requests: the person may have chosen something while they were made.
+        way = _payment(settings)
+        if way not in found.ways():
+            raise SettingsError("app.model.way_gone")
         old = settings.get("models_found")
-        if found is before and isinstance(old, dict) and isinstance(old.get("news"), list):
-            kept_news = old["news"]  # the same list as last time: what it brought is still new to the person
-        else:
-            kept_news = news
-        settings["models_found"] = {"utc": store._now_utc(), "news": kept_news, "untested": untested,
-                                    "asked": asked, "failed": failed}
-        stay = {task: model_id for task, model_id in in_use.items()
-                if found.choice(way, task, _chosen(settings, way, task)) != model_id
-                and model_id in found.options(way, task)} if way in found.ways() else {}
+        old = old if isinstance(old, dict) else {}
+
+        def earlier(name):  # what an earlier search brought and the person did not take is still new to them
+            return [item for item in old[name] if isinstance(item, dict)] if isinstance(old.get(name), list) else []
+
+        stay, replaced = {}, []
+        for task in models.TASKS:
+            chosen = _chosen(settings, way, task)
+            used, now = providers.CATALOG.choice(way, task, chosen), found.choice(way, task, chosen)
+            if used == now:
+                continue
+            if used in found.options(way, task):
+                stay[task] = used
+                continue
+            now = found.choice(way, task, used)
+            if found.models[now].provider != providers.CATALOG.models[used].provider:
+                stay[task] = used  # another company is the person's to choose (lost)
+            else:
+                stay[task] = now
+                replaced.append({"way": way, "task": task, "id": now, "old": providers.MODELS[used].label})
         if stay:
             _keep_models(settings, way, stay)
+        settings["models_found"] = {
+            "utc": store._now_utc(), "news": [item for item in earlier("news") if item not in news] + news,
+            "replaced": [item for item in earlier("replaced") if (item.get("way"), item.get("task"))
+                         not in {(one["way"], one["task"]) for one in replaced}] + replaced,
+            "untested": untested, "asked": asked, "failed": failed}
 
     with idle():
+        if providers.CATALOG is not before:  # another search ended first
+            raise SettingsError("app.model.search_again")
+        _change(data_dir, change)
         if text is not None:
             models.keep(data_dir, text)
-        _change(data_dir, change)
         providers.use(found)
 
 
 def models_found(data_dir):
     """What the last search found, for the screen: {"utc", "news": [(task,
-    id)] for the way of paying in use and not in use yet, "untested":
+    id)] for the way of paying in use and not in use yet, "replaced": [(task,
+    id, the name of the one the list no longer has)], "untested":
     [(provider, id)], "asked", "failed"}, or None if none was made."""
     kept = _read(data_dir).get("models_found")
     if not isinstance(kept, dict):
@@ -242,6 +303,9 @@ def models_found(data_dir):
             "news": [(task, model_id) for name, task, model_id in rows("news", "way", "task", "id")
                      if name == way and task in models.TASKS and model_id in catalog.options(way, task)
                      and model_id != task_model(data_dir, task)],
+            "replaced": [(task, model_id, label[:60]) for name, task, model_id, label
+                         in rows("replaced", "way", "task", "id", "old")
+                         if name == way and task in models.TASKS and model_id == task_model(data_dir, task)],
             "untested": [(name, model_id) for name, model_id in rows("untested", "provider", "id")
                          if name in providers.PROVIDERS and model_id not in catalog.models],
             **{name: [value for value in kept.get(name, ()) if isinstance(value, str) and value in providers.PROVIDERS]

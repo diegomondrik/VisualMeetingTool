@@ -1,11 +1,14 @@
 """WI-3.0.0-5: the comparison a model passes before it enters the list."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from meetingtool.reading import gemini
 from meetingtool.summary import providers
@@ -108,7 +111,51 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(tool.decide([one | {"better": "candidate"}] * 4), "stay")
         self.assertEqual(tool.decide([one | {"better": "tie"}] * 4), "same")
 
-    def test_two_judges_of_one_company_an_answer_that_is_no_verdict_and_the_repository_are_refused(self):
+    def test_nothing_is_written_inside_a_repository(self):
+        (self.tmp / "repo" / ".git").mkdir(parents=True)
+        inside = self.tmp / "repo" / "a" / "out"
+        with self.assertRaises(gemini.ReadingError) as caught:
+            self.run_it(prefers("Claude"), out=inside)
+        self.assertEqual(caught.exception.message.key, "gemini.inside_repository")
+        self.assertFalse(inside.parent.exists())
+
+    def test_an_openai_key_is_refused_before_paying_for_what_it_cannot_do(self):
+        for task in (None, "reading", "register"):
+            with self.assertRaises(tool.CompareError):
+                tool.side("key:gpt-6.1-sol", read_key=lambda *_: "k", task=task)
+        self.assertEqual(tool.side("key:gpt-6.1-sol", read_key=lambda *_: "k", task="summary").company, "openai")
+
+    def test_a_register_with_images_is_judged_with_what_the_screens_showed(self):
+        asked = []
+
+        def register(out, *_, **options):
+            asked.append(options["conversation_only"])
+            (out / "register.md").write_text("texto", encoding="utf-8")
+            return mock.Mock(output=out / "register.md")
+
+        tie = json.dumps({letter: {"invented": [], "missing": []} for letter in "AB"} | {"better": "tie"})
+        sides = [made(model, None) for model in ("gemini-flash-latest", "claude-sonnet-5-6")]
+        judges = [made(model, lambda _: tie) for model in ("gpt-6.1-sol", "claude-opus-5-6")]
+        with mock.patch.object(tool.qa, "write_register", register):
+            with self.assertRaises(tool.CompareError):  # images nobody read: a judge could not check them
+                tool.compare("register", *sides, judges, [self.meeting], self.tmp / "out", 5.0)
+            (self.meeting / tool.qa.READING_NAME).write_text("[FRAME 1]\n- PANTALLA\n", encoding="utf-8")
+            tool.compare("register", *sides, judges, [self.meeting], self.tmp / "out", 5.0)
+        self.assertEqual(asked, [False, False])
+        self.assertIn("PANTALLA", json.dumps(judges[0].channel.sent))
+
+    def test_a_most_that_is_no_number_and_a_subscription_nobody_checked_are_refused(self):
+        for most in (float("nan"), float("inf"), 0, -1):
+            with self.subTest(most=most), self.assertRaises(tool.CompareError):
+                self.run_it(prefers("Claude"), max_cost=most)
+        with mock.patch.object(tool, "side") as side, contextlib.redirect_stderr(io.StringIO()) as said:
+            code = tool.main(["--task", "summary", "--current", "chatgpt:gpt-6.1-sol", "--candidate", "chatgpt:gpt-6.2-sol",
+                              "--judge", "key:claude-opus-5-6", "--meeting", "x", "--max-cost", "1", "--out", "y"])
+        self.assertEqual(code, 1)
+        self.assertIn("--training-off", said.getvalue())
+        side.assert_not_called()
+
+    def test_two_judges_of_one_company_and_an_answer_that_is_no_verdict_are_refused(self):
         judge = made("gpt-6.1-sol", prefers("Claude"))
         with self.assertRaises(tool.CompareError):
             tool.compare("reading", judge, judge, [judge, judge], [self.meeting], self.tmp / "o", 5.0)

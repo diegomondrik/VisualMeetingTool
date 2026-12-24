@@ -733,7 +733,16 @@ TASK_KEYS = {"summary": "app.model.task.summary", "reading": "app.model.task.rea
              "register": "app.model.task.register"}
 
 
-def _models_block(view, chosen, way):
+def _lost_block(view, lost):
+    """What was chosen and is not in the list any more (company.lost)."""
+    if not lost:
+        return ""
+    said = view.t("app.model.payment_lost") if "payment" in lost else view.t(
+        "app.model.lost", model=", ".join(sorted(set(lost.values()))))
+    return f"<p class=\"notice\">{said[:1].upper()}{said[1:]}.</p>"
+
+
+def _models_block(view, chosen, way, lost=None):
     """The model of each task: a list to choose from, never a name to type
     (WI-3.0.0-5). Only those that can do it with that way of paying."""
     catalog, rows = providers.CATALOG, []
@@ -753,7 +762,7 @@ def _models_block(view, chosen, way):
         rows.append(f"<label class=\"task\"><b>{view.t(title)}</b><select name=\"{task}\">{options}</select>"
                     f"<span class=\"hint\">{view.t('app.model.recommended', model=best)}</span></label>")
     return (f"<section class=\"card\"><h2>{view.t('app.model.title')}</h2>"
-            f"<p class=\"hint\">{view.t('app.model.hint')}</p>"
+            f"<p class=\"hint\">{view.t('app.model.hint')}</p>{_lost_block(view, lost)}"
             f"<form data-api=\"/api/models\" data-then=\"reload\">{''.join(rows)}"
             f"<button type=\"submit\">{view.t('app.model.save')}</button><p class=\"message\" role=\"status\"></p></form>"
             "<form data-api=\"/api/models/recommended\" data-then=\"reload\"><button type=\"submit\" class=\"secondary\">"
@@ -772,6 +781,9 @@ def _found_block(view, found, way):
             f"{view.t('app.model.find')}</button><p class=\"message\" role=\"status\"></p></form>")
     rows = ""
     if found is not None:
+        for task, model_id, old in found["replaced"]:
+            rows += (f"<p class=\"notice\">{view.t('app.model.replaced', old=old, new=catalog.models[model_id].label)} "
+                     f"({view.t(TASK_KEYS[task])})</p>")
         if found["news"]:
             rows += f"<h3>{view.t('app.model.news', count=len(found['news']))}</h3>"
         for task, model_id in found["news"]:
@@ -846,7 +858,7 @@ def settings_page(view, key_lengths, company, template_info=None, template_probl
             + f"<p class=\"hint\">{view.t('app.version', version=__version__)}</p>"
             + _language_block(view) + _company_block(view, company)
             + _payment_block(view, way) + (_chatgpt_block(view, payment) if subscription else "")
-            + _models_block(view, chosen, way) + _found_block(view, (shown or {}).get("found"), way)
+            + _models_block(view, chosen, way, (shown or {}).get("lost")) + _found_block(view, (shown or {}).get("found"), way)
             + _caps_block(view, caps or spending.CAPS, caps_problem)
             + _month_block(view, caps or spending.CAPS, month or {"month": spending.this_month(), "projects": []})
             + f"<section class=\"card\"><h2>{view.t('app.key.title')}</h2>"

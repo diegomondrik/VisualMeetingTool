@@ -3,7 +3,7 @@ enters the list of meetingtool/models/catalog.json (WI-3.0.0-5).
 
     python tools/compare_models.py --task reading --current key:gemini-flash-latest \\
         --candidate key:claude-sonnet-5-6 --judge chatgpt:gpt-6.2-astra --judge key:claude-opus-5-6 \\
-        --meeting <results folder> --meeting <another> --max-cost 2 --out <folder outside the repository>
+        --training-off --meeting <results folder> --meeting <another> --max-cost 2 --out <folder outside the repository>
 
 Both do the same work on the same meetings, with the application's own requests
 and checks. Two judges of different companies then compare each pair without
@@ -22,6 +22,7 @@ import argparse
 import dataclasses
 import html
 import json
+import math
 import secrets
 import shutil
 import sys
@@ -80,7 +81,7 @@ class Side:
         return providers.MODELS[self.model].label if self.model in providers.MODELS else self.model
 
 
-def side(spec, read_key=credentials.read_key, codex=None):
+def side(spec, read_key=credentials.read_key, codex=None, task=None):
     route, _, model_id = spec.partition(":")
     if route == "chatgpt" and model_id:
         codex = codex or chatgpt.Codex()
@@ -89,6 +90,9 @@ def side(spec, read_key=credentials.read_key, codex=None):
     if route != "key" or model_id not in providers.MODELS:
         raise CompareError(f"{spec!r}: it is key:<a model of the list> or chatgpt:<a model>")
     provider = providers.MODELS[model_id].provider
+    if provider is providers.OPENAI and task != "summary":
+        # providers.Provider.from_gemini does not write OpenAI's requests: refused before anything is paid.
+        raise CompareError(f"{spec!r}: an OpenAI key only writes summaries; use chatgpt:<model>")
     key = read_key() if provider is providers.GEMINI else read_key(provider.key_name)
     if not key:
         raise CompareError(f"no key of {provider.label} is saved")
@@ -106,6 +110,14 @@ def meeting_of(folder):
     except (OSError, ValueError):
         run = {}
     return folder, found[0], run.get("language") or None, run.get("meeting_type") or None
+
+
+def seen(folder):
+    """What the application read on the screens of a meeting, in a summary or in a register; "" if nothing."""
+    for name in (gemini.OUTPUT_NAME, qa.READING_NAME):
+        if (folder / name).is_file():
+            return (folder / name).read_text(encoding="utf-8")
+    return ""
 
 
 def spread(items, count):
@@ -136,7 +148,8 @@ def work(task, one, meeting, out, room):
             if path.is_file():
                 shutil.copyfile(path, out / path.name)
         asked = {"language": language, "meeting_type": meeting_type, "max_cost_usd": limit, "counters": one.counters,
-                 "conversation_only": not (out / gemini.OUTPUT_NAME).is_file(), **common}
+                 "conversation_only": not (gemini.frame_files(out) if task == "register"
+                                           else (out / gemini.OUTPUT_NAME).is_file()), **common}
         if task == "summary":
             result = writer.write_summary(out, copied, one.key, model=one.model, channel=one.channel if one.route == "chatgpt"
                                           else None, **asked)
@@ -170,9 +183,8 @@ def verdict(task, judge, meeting, pair, room, flip=None):
     else:
         said = "\n".join(f"[{qa.minute(start)}] {who}: {text}" for start, who, text in writer.read_turns(transcript))
         parts.append({"text": f"##### TRANSCRIPT\n{said}"})
-        reading = folder / gemini.OUTPUT_NAME
-        if reading.is_file():
-            parts.append({"text": f"##### WHAT THE SCREENS SHOWED\n{reading.read_text(encoding='utf-8')}"})
+        if seen(folder):
+            parts.append({"text": f"##### WHAT THE SCREENS SHOWED\n{seen(folder)}"})
     parts += [{"text": f"##### {letter}\n{text}"} for letter, text in letters.items()]
     size = sum(len(part.get("text", "")) for part in parts) / writer.CHARS_PER_TOKEN \
         + gemini.INPUT_TOKENS_PER_FRAME * sum("inline_data" in part for part in parts)
@@ -231,9 +243,15 @@ def page(result):
 def compare(task, current, candidate, judges, meetings, out, max_cost):
     if len({judge.company for judge in judges}) < 2:
         raise CompareError("the judges are two at least, of different companies")
+    if not (math.isfinite(max_cost) and max_cost > 0):
+        raise CompareError("the most to spend is a number above zero")
     out = Path(out)
-    out.mkdir(parents=True, exist_ok=True)
     gemini.check_outside_repository(out)
+    for folder in meetings if task == "register" else ():
+        if gemini.frame_files(Path(folder)) and not seen(Path(folder)):
+            # A judge without the screens would call invented what a register took from them.
+            raise CompareError(f"{folder}: it has images that were never read; process it first")
+    out.mkdir(parents=True, exist_ok=True)
     if any(out.iterdir()):
         raise CompareError(f"{out}: it is not empty")
     everyone = [current, candidate, *judges]
@@ -279,12 +297,17 @@ def main(arguments=None):
     parser.add_argument("--meeting", required=True, action="append")
     parser.add_argument("--max-cost", required=True, type=float)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--training-off", action="store_true",
+                        help="the owner confirmed that OpenAI does not train on what their ChatGPT account sends")
     args = parser.parse_args(arguments)
     try:
+        if not args.training_off and any(spec.startswith("chatgpt:") for spec in (args.current, args.candidate, *args.judge)):
+            raise CompareError("chatgpt: sends client data through the subscription: check that training is off in the "
+                               "account, and say it with --training-off")
         for spec in (args.current, args.candidate):  # a judge through the subscription may be any other one
             if spec.partition(":")[2] not in providers.MODELS:
                 raise CompareError(f"{spec!r}: add it to the list first, as untested, with its price")
-        result = compare(args.task, side(args.current), side(args.candidate), [side(judge) for judge in args.judge],
+        result = compare(args.task, side(args.current, task=args.task), side(args.candidate, task=args.task), [side(judge) for judge in args.judge],
                          args.meeting, args.out, args.max_cost)
     except (CompareError, texts.Failure) as error:
         print(f"Stopped: {error}", file=sys.stderr)

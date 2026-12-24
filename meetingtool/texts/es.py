@@ -771,7 +771,16 @@ TEXTS = {
     "app.model.nothing": "No hay nada nuevo.",
     "app.model.asked": "Se les preguntó qué modelos tienen a: {names}.",
     "app.model.failed": "No contestaron: {names}. Probá de nuevo más tarde.",
-    "app.model.new_hint": "Buscar no gasta ni envía datos de tus reuniones. Tus modelos no cambian hasta que elegís otro.",
+    "app.model.new_hint": "Buscar no gasta ni envía datos de tus reuniones. Tus modelos no cambian hasta que elegís "
+                          "otro. Si uno se retira de la lista, acá se avisa cuál ocupa su lugar.",
+    "app.model.replaced": "{old} se retiró de la lista. Ahora se usa {new}.",
+    "app.model.lost": "{model} ya no está en la lista de modelos: elegí otro en Ajustes, dentro de Modelos de IA, antes de "
+                      "procesar una reunión",
+    "app.model.payment_lost": "la forma de pago que elegiste ya no está disponible: elegí otra en Ajustes antes de "
+                              "procesar una reunión",
+    "app.run.models_changed": "la lista de modelos cambió recién: volvé a empezar",
+    "app.model.way_gone": "la lista nueva no permite tu forma de pago: seguís con la lista y los modelos de antes",
+    "app.model.search_again": "otra búsqueda terminó antes: buscá de nuevo",
     "models.invalid": "la lista de modelos no se puede usar: está mal {what}",
     "models.newer": "la lista de modelos es de una versión más nueva de MeetingTool: actualizá la aplicación",
     "models.not_fetched": "no se pudo buscar la lista de modelos: comprobá la conexión a internet",

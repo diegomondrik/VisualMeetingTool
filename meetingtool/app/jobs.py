@@ -227,6 +227,7 @@ def check_request(data, data_dir, uploads, meeting_types, languages, videos=None
         if nobody:
             raise JobError("app.request.qa_needs_speakers")
     # Each task's model is the one chosen in Settings when the run is asked for.
+    company.check_choices(data_dir)
     payment = company.payment(data_dir)
     chosen = {task: company.task_model(data_dir, task) for task in models.TASKS}
     if uses_chatgpt(payment, kind) and not company.training_off(data_dir):
@@ -261,6 +262,15 @@ def model_for(request, task):
     """The model that does a task of a run: the one it was asked with."""
     chosen = request.get("models", {}).get(task) or (request.get("model") if task == "summary" else None)
     return chosen or providers.CATALOG.recommended[request.get("payment", "keys")][task]
+
+
+def check_models(request):
+    """JobError if the list changed since the request was made and does not
+    have a model of it."""
+    way = request.get("payment", "keys")
+    for task in tasks_of(request):
+        if way not in providers.CATALOG.ways() or model_for(request, task) not in providers.CATALOG.options(way, task):
+            raise JobError("app.run.models_changed")
 
 
 def paid_providers(request):
@@ -571,6 +581,7 @@ class Runner:
         self.codex.stop()
 
     def start(self, request, wait=False):
+        check_models(request)
         keys = {}  # every key the run needs, before anything is spent
         for provider in paid_providers(request):
             keys[provider.name] = self.read_key() if provider is providers.GEMINI else self.read_key(provider.key_name)
@@ -582,6 +593,7 @@ class Runner:
         with self.lock:
             if any(job.state in ACTIVE for job in self.jobs.values()):
                 raise JobError("app.run.busy")
+            check_models(request)  # from here on the list cannot change (idle)
             job = Job(request)
             self.jobs[job.id] = job
         thread = threading.Thread(target=self._run, args=(job, keys), daemon=True)
@@ -708,12 +720,12 @@ class Runner:
 
         request = job.request
         payment = request.get("payment", "keys")
-        reader = self._channel(request, "reading", keys) if "reading" in tasks_of(request) else None
         project_dir = self.data_dir / request["project"]
         work = final = None
         folder_name = ""
         added, moved, saving, phase = False, False, False, "preparing"
         try:
+            reader = self._channel(request, "reading", keys) if "reading" in tasks_of(request) else None
             store.check_data_dir(project_dir)
             fingerprint = request_fingerprint(request)
             work = _kept_for(project_dir, fingerprint)

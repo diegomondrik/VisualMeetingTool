@@ -43,6 +43,14 @@ def with_new_summary(revision=2):
     return data
 
 
+def without(model_id, revision=2, successors=None):
+    """The list with one model taken out of the summary, and whole if it did nothing else."""
+    data = copy.deepcopy(OWN) | {"revision": revision, "successors": successors or {}}
+    next(item for item in data["models"] if item["id"] == model_id)["tasks"].pop("summary")
+    data["models"] = [item for item in data["models"] if item["tasks"]]
+    return data
+
+
 def published(data, **listings):
     """A fetcher that answers the published list and the providers' ones."""
     asked = []
@@ -101,7 +109,8 @@ class CheckTest(unittest.TestCase):
             change(["recommended", "keys", "summary"], "gpt-9"),
             change(["recommended", "combined", "summary"], SONNET),
             change(["recommended", "claude"], dict.fromkeys(models.TASKS, SONNET)),
-            change(["successors"], {"claude-old": "gpt-9"}), change(["reviewed"], {"openai": [6, 3]}),
+            change(["successors"], {"claude-old": "gpt-9"}), change(["successors"], {"claude-old": []}),
+            change(["successors"], {"claude-old": "gpt-6.1-sol"}), change(["reviewed"], {"openai": [6, 3]}),
         ]
         for data in wrong:
             with self.subTest(data=str(data)[:80]), self.assertRaises(models.CatalogError):
@@ -185,6 +194,84 @@ class FindTest(Running):
         self.find(with_new_summary(), gemini=[])
         self.assertIn("Ya se pueden usar (1)", self.settings_text())
 
+    def test_what_an_earlier_list_brought_is_still_shown_after_another(self):
+        self.find(with_new_summary(), gemini=[])
+        self.find(with_new_summary(3), gemini=[])
+        self.assertIn("Ya se pueden usar (1)", self.settings_text())
+
+    def test_what_is_chosen_while_it_searches_stays(self):
+        for data in (OWN, with_new_summary()):
+            company.set_models(self.data, {"summary": "gpt-6.1-sol"})
+            fetcher = published(data, gemini=[])
+
+            def slow(url, *rest):
+                company.set_models(self.data, {"summary": "claude-opus-5-6"})
+                return fetcher(url, *rest)
+
+            company.find_models(self.data, self.app.read_key, slow)
+            self.assertEqual(company.summary_model(self.data), "claude-opus-5-6")
+
+    def test_a_model_taken_out_of_the_list_is_said_with_the_one_in_its_place(self):
+        for number, (old, label, successors, new) in enumerate((
+                ("gpt-6.2-sol", "GPT-6.2 Sol", {}, "gpt-6.1-sol"),
+                ("claude-opus-5-6", "Claude Opus 5.6", {"claude-opus-5-6": SONNET}, SONNET))):
+            with self.subTest(old=old):
+                providers.use(models.built_in())
+                company.set_models(self.data, {"summary": old})
+                self.find(without(old, 2 + number, successors), gemini=[])
+                self.assertEqual(company.summary_model(self.data), new)
+                said = f"{label} se retiró de la lista. Ahora se usa {providers.MODELS[new].label}."
+                self.assertIn(said, self.settings_text())
+                self.find(without(old, 2 + number, successors), gemini=[])
+                self.assertIn(said, self.settings_text())  # until another one is chosen
+        self.api("/api/models", {"summary": "gpt-6.1-sol"})
+        self.assertNotIn("se retiró", self.settings_text())
+
+    def test_a_meeting_does_not_go_to_another_company_without_asking(self):
+        company.set_models(self.data, {"summary": "claude-opus-5-6"})
+        self.find(without("claude-opus-5-6"), gemini=[])
+        with self.assertRaises(company.SettingsError):
+            company.check_choices(self.data)
+        self.assertIn("Claude-opus-5-6 ya no está en la lista", self.settings_text())
+        self.api("/api/models", {"summary": "gpt-6.1-sol"})
+        company.check_choices(self.data)
+        self.assertNotIn("ya no está en la lista", self.settings_text())
+
+    def test_a_damaged_list_does_not_change_the_way_of_paying_in_silence(self):
+        self.find(with_claude(), gemini=[])
+        self.api("/api/payment", {"payment": "claude"})
+        (self.data / models.FETCHED_NAME).write_text("{", encoding="utf-8")
+        providers.use(models.load(self.data))
+        if "claude" in providers.CATALOG.ways():
+            self.skipTest("this version's list already offers it")
+        with self.assertRaises(company.SettingsError):
+            company.check_choices(self.data)
+        self.assertIn("ya no está disponible", self.settings_text())
+        self.api("/api/payment", {"payment": "keys"})
+        company.check_choices(self.data)
+
+    def test_a_price_that_would_turn_the_caps_off_is_refused(self):
+        for price in (1e-9, 0.02):
+            data = copy.deepcopy(OWN) | {"revision": 2}
+            next(item for item in data["models"] if item["id"] == "gpt-6.1-sol")["prices"] = [["2000-01-01", price, price]]
+            with self.subTest(price=price), self.assertRaises(models.CatalogError):
+                models.fetch(models.built_in(), published(data))
+
+    def test_a_run_whose_model_left_the_list_does_not_start(self):
+        request = {"payment": "keys", "format": "summary", "use": "conversation", "models": {"summary": "gpt-9"}}
+        with self.assertRaises(jobs.JobError):
+            self.app.runner.start(request)
+        self.assertEqual(self.app.runner.jobs, {})
+
+    def test_a_list_without_the_way_of_paying_in_use_is_refused(self):
+        self.find(with_claude(), gemini=[])
+        self.api("/api/payment", {"payment": "claude"})
+        without = with_claude(3)
+        del without["recommended"]["claude"]
+        self.app.fetch_models = published(without, gemini=[])
+        self.api("/api/models/find", {}, expect=400)
+        self.assertEqual((company.payment(self.data), models.load(self.data).revision), ("claude", 2))
+
     def test_the_way_of_paying_with_claude_appears_when_the_list_allows_it(self):
         if "claude" in models.built_in().ways():
             self.skipTest("this version's list already offers it")
@@ -255,6 +342,14 @@ class ChooseTest(Running):
         self.assertEqual(company.summary_model(self.data), "gpt-6.1-sol")
         self.api("/api/payment", {"payment": "chatgpt"})
         self.assertEqual(company.summary_model(self.data), "gpt-6.2-sol")
+
+    def test_the_choice_of_an_earlier_version_is_not_lost_from_another_way(self):
+        (self.data / company.SETTINGS_NAME).write_text(json.dumps(
+            {"summary_model": "claude-opus-5-6", "payment": "chatgpt"}), encoding="utf-8")
+        self.api("/api/models/recommended", {})
+        self.assertEqual(company.summary_model(self.data), "gpt-6.1-sol")
+        self.api("/api/payment", {"payment": "keys"})
+        self.assertEqual(company.summary_model(self.data), "claude-opus-5-6")
 
     def test_a_model_that_cannot_do_the_task_is_refused_and_nothing_changes(self):
         for wrong in ({"reading": "gpt-6.1-sol"}, {"summary": "gpt-9"}, {"summary": 3}, {}, {"other": gemini.MODEL}):
@@ -383,6 +478,12 @@ class TranslationTest(unittest.TestCase):
         self.assertEqual(content[0]["text"], gemini.PROMPT)
         self.assertIn("[FRAME 2]", content[3]["text"])
         self.assertEqual(base64.b64decode(content[4]["source"]["data"]), b"jpeg 2")
+
+    def test_what_an_earlier_version_kept_from_google_is_found(self):
+        payload = {"contents": [{"parts": [{"text": "x"}]}]}
+        before = gemini.fingerprint(gemini.model_url(gemini.ENDPOINT, gemini.MODEL), payload)
+        self.assertEqual(gemini.fingerprint(providers.key_channel(gemini.MODEL, "k").url, payload), before)
+        self.assertNotEqual(gemini.fingerprint(providers.key_channel(SONNET, "k").url, payload), before)
 
     def test_the_key_is_not_in_what_the_channel_says_of_itself(self):
         self.assertNotIn("SECRET", repr(providers.key_channel(SONNET, "SECRET")))

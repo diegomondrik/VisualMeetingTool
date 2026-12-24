@@ -18,8 +18,8 @@ standard library, the key in a header and never in the URL. Each answer is
 turned into the shape Gemini answers in (candidates, finishReason,
 usageMetadata, modelVersion), so the spending meter, the retry, the paid
 answers kept and the summary's checks are the same for every model. The
-frames are still read by Gemini, and the question register is still written
-by it.
+frames and the question register, written for Gemini, reach another provider
+through a KeyChannel or the ChatGPT subscription (WI-3.0.0-5).
 """
 
 import dataclasses
@@ -153,7 +153,11 @@ class KeyChannel:
 
     @property
     def url(self):
-        """What tells its kept answers from the ones of another model."""
+        """What tells its kept answers from the ones of another model. Google's
+        is the address it always was: what an earlier version paid for and
+        kept is found, and not paid again."""
+        if self.provider is GEMINI:
+            return gemini.model_url(self.endpoint, self.model)
         return f"{self.provider.name}/{self.model}"
 
     def post(self, payload):

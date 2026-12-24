@@ -37,6 +37,8 @@ LISTING_LIMIT = 8 * 1024 * 1024
 TIMEOUT = 20
 MOST_MODELS = 60
 TOP_PRICE = 1000.0
+LOWEST_PRICE = 0.01
+LEAST_OF_OWN = 0.25  # a fetched price under this part of the one this version carries is taken for a mistake
 
 TASKS = ("summary", "reading", "register")
 ROUTES = ("key", "chatgpt")
@@ -122,8 +124,8 @@ def _prices(rows, where):
             day = datetime.date.fromisoformat(row[0])
         except ValueError:
             raise CatalogError("models.invalid", what=where) from None
-        # Never zero: a price of nothing would let a cap pass without a word.
-        _need(all(_number(price) and 0 < price <= TOP_PRICE for price in row[1:]), where)
+        # Never nothing, or next to it: such a price would let a cap pass without a word.
+        _need(all(_number(price) and LOWEST_PRICE <= price <= TOP_PRICE for price in row[1:]), where)
         found.append((day, float(row[1]), float(row[2])))
     _need(found == sorted(found) and len({row[0] for row in found}) == len(found), where)
     return tuple(found)
@@ -165,7 +167,9 @@ def check(data):
     models = {entry.id: entry for entry in entries}
     _need(len(models) == len(entries), "models")
     successors = data.get("successors", {})
-    _need(isinstance(successors, dict) and all(new in models and old not in models
+    # Of the same family, which is the same company: another one is the person's to choose.
+    _need(isinstance(successors, dict) and all(isinstance(new, str) and new in models and old not in models
+                                               and old.split("-")[0] == new.split("-")[0]
                                                for old, new in successors.items()), "successors")
     reviewed = data.get("reviewed")
     _need(isinstance(reviewed, dict) and all(
@@ -197,6 +201,18 @@ def parse(raw):
     return check(data)
 
 
+def _fetched(raw):
+    """A list from outside: check(), and no price far below the one this
+    version carries for the same model, which the caps would believe."""
+    found = parse(raw)
+    for model_id, own in built_in().models.items():
+        if model_id in found.models:
+            for column in (1, 2):
+                least = min(row[column] for row in own.prices) * LEAST_OF_OWN
+                _need(all(row[column] >= least for row in found.models[model_id].prices), f"{model_id}.prices")
+    return found
+
+
 def built_in():
     return parse(BUILT_IN.read_bytes())
 
@@ -206,7 +222,7 @@ def load(data_dir):
     and is newer than this version's, or this version's."""
     own = built_in()
     try:
-        fetched = parse((Path(data_dir) / FETCHED_NAME).read_bytes())
+        fetched = _fetched((Path(data_dir) / FETCHED_NAME).read_bytes())
     except (OSError, CatalogError):
         return own
     return fetched if fetched.revision > own.revision else own
@@ -236,7 +252,7 @@ def fetch(current, fetcher=get, source=SOURCE):
     """(the published list, its text to be kept) if it is newer than
     `current`; (current, None) if it is not."""
     raw = fetcher(source, {}, LIMIT)
-    found = parse(raw)
+    found = _fetched(raw)
     return (found, raw.decode("utf-8")) if found.revision > current.revision else (current, None)
 
 
