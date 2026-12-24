@@ -46,7 +46,9 @@ acceptance:
     description: >
       Looking for new models brings the published list only if it is whole,
       right and newer; it changes no model in use, and never while a meeting is
-      processed. No address, prompt or code comes from it. No key goes to
+      processed. One the list no longer has gives its place to one of the same
+      company, and it is said; if there is none, or the way of paying is gone,
+      the person is asked to choose before a meeting is sent. No address, prompt or code comes from it. No key goes to
       where the list is published, and a provider's key goes only to it.
   - id: AC03
     description: >

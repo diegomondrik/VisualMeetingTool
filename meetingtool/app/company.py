@@ -290,7 +290,16 @@ def find_models(data_dir, read_key, fetcher=models.get, idle=contextlib.nullcont
     with idle():
         if providers.CATALOG is not before:  # another search ended first
             raise SettingsError("app.model.search_again")
-        _change(data_dir, change)
+        path = Path(data_dir) / models.FETCHED_NAME
+        previous = path.read_bytes() if path.is_file() else None
+        try:
+            _change(data_dir, change)
+        except BaseException:  # the list goes back too: a new one without its settings would change models by itself
+            if previous is not None:
+                disk.write_bytes(path, previous)
+            else:
+                path.unlink(missing_ok=True)
+            raise
         providers.use(found)
 
 
@@ -315,7 +324,8 @@ def models_found(data_dir):
                      and model_id != task_model(data_dir, task)],
             "replaced": [(task, model_id, label[:60]) for name, task, model_id, label
                          in rows("replaced", "way", "task", "id", "old")
-                         if name == way and task in models.TASKS and model_id == task_model(data_dir, task)],
+                         if name == way and task in models.TASKS and model_id == task_model(data_dir, task)
+                         and task not in lost(data_dir)],
             "untested": [(name, model_id) for name, model_id in rows("untested", "provider", "id")
                          if name in providers.PROVIDERS and model_id not in catalog.models],
             **{name: [value for value in kept.get(name, ()) if isinstance(value, str) and value in providers.PROVIDERS]

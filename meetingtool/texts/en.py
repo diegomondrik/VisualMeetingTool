@@ -773,7 +773,7 @@ TEXTS = {
                           "choose another. If one is withdrawn from the list, the one that takes its place is said "
                           "here.",
     "app.model.replaced": "{old} was withdrawn from the list. {new} is used now.",
-    "app.model.lost": "{model} is no longer in the list of models: choose another one in Settings, under AI models, before "
+    "app.model.lost": "the model you chose ({model}) is no longer in the list: choose another one in Settings, under AI models, before "
                       "processing a meeting",
     "app.model.payment_lost": "the way of paying you chose is not available any more: choose another one in Settings "
                               "before processing a meeting",

@@ -54,6 +54,8 @@ The list of models (`meetingtool/models/catalog.json`, read by `models.check`):
 - `reviewed` is the newest version somebody looked at of each provider: the
   models later than it are shown as not tested (`models.unreviewed`). When a
   new one is looked at and discarded, raise it.
+- Check by hand the price of a model that is new to the list: nothing else can
+  tell that it is a mistake.
 - To add or recommend a model: put it in the list as untested, with its price
   and its source in the commit; compare it with `tools/compare_models.py`,
   whose first lines say how; show the owner `page.html`; and change the list

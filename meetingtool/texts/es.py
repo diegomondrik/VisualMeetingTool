@@ -774,7 +774,7 @@ TEXTS = {
     "app.model.new_hint": "Buscar no gasta ni envía datos de tus reuniones. Tus modelos no cambian hasta que elegís "
                           "otro. Si uno se retira de la lista, acá se avisa cuál ocupa su lugar.",
     "app.model.replaced": "{old} se retiró de la lista. Ahora se usa {new}.",
-    "app.model.lost": "{model} ya no está en la lista de modelos: elegí otro en Ajustes, dentro de Modelos de IA, antes de "
+    "app.model.lost": "el modelo que elegiste ({model}) ya no está en la lista: elegí otro en Ajustes, dentro de Modelos de IA, antes de "
                       "procesar una reunión",
     "app.model.payment_lost": "la forma de pago que elegiste ya no está disponible: elegí otra en Ajustes antes de "
                               "procesar una reunión",

@@ -233,7 +233,7 @@ class FindTest(Running):
         self.find(without("claude-opus-5-6"), gemini=[])
         with self.assertRaises(company.SettingsError):
             company.check_choices(self.data)
-        self.assertIn("Claude-opus-5-6 ya no está en la lista", self.settings_text())
+        self.assertIn("El modelo que elegiste (claude-opus-5-6) ya no está en la lista", self.settings_text())
         self.api("/api/models", {"summary": "gpt-6.1-sol"})
         company.check_choices(self.data)
         self.assertNotIn("ya no está en la lista", self.settings_text())
@@ -262,6 +262,16 @@ class FindTest(Running):
             company.find_models(self.data, self.app.read_key, published(without("gpt-6.2-sol"), gemini=[]))
         self.assertEqual((self.data / company.SETTINGS_NAME).read_bytes(), before)
         self.assertEqual(providers.CATALOG.revision, OWN["revision"])
+
+    def test_if_the_settings_cannot_be_kept_the_list_goes_back(self):
+        path = self.data / models.FETCHED_NAME
+        for revision in (2, 3):  # without a list from before, and with one
+            before = path.read_bytes() if path.exists() else None
+            data = with_new_summary(revision)
+            with mock.patch.object(company, "_write", side_effect=OSError("full")), self.assertRaises(OSError):
+                company.find_models(self.data, self.app.read_key, published(data, gemini=[]))
+            self.assertEqual(path.read_bytes() if path.exists() else None, before)
+            self.find(data, gemini=[])
 
     def test_a_record_of_searches_edited_by_hand_does_not_stop_the_next_one(self):
         (self.data / company.SETTINGS_NAME).write_text(json.dumps(
