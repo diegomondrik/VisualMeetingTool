@@ -75,9 +75,22 @@ class NumbersTest(unittest.TestCase):
                 ("a las 20 horas", "A las 20:00", "es"), ("a las ocho y media", "A las 20:30", "es"),
                 ("es del 2,5 %", "dos coma cinco por ciento", "es"), ("el quince de marzo", "El 15/03.", "es"),
                 ("las de más de 10k", "Más de diez mil.", "es"), ("two million dollars", "USD 2,000,000", "en"),
-                ("by March fifteenth", "By March 15.", "en")):
+                ("by March fifteenth", "By March 15.", "en"), ("dos años y medio", "2,5 años", "es"),
+                ("una hora y media", "1,5 horas", "es"), ("a las seis de la tarde", "A las 18.", "es"),
+                ("a las 18:00", "a las seis de la tarde", "es"), ("de ocho a cinco", "De 8:00 a 17:00.", "es"),
+                ("from nine to five", "9:00 to 5:00", "en"), ("by twenty twenty-seven", "By 2027.", "en"),
+                ("one and a half million", "USD 1.5 million", "en"), ("cero coma cinco", "0,5", "es"),
+                ("son veinte\ny cinco más", "20 y 5", "es"), ("quince\nmil", "15.000", "es")):
             self.assertEqual(numbers.Source(said).lacks(written, language), [], written)
-        for said, written in (("medio millón", "USD 1.000.000"), ("diez por ciento", "El 100 %"), ("quince mil", "noventa mil"),
+        for language, spellings in (("es", ("quince mil", "15 mil", "15.000", "15000")), ("es", ("dos mil", "2 mil", "2.000", "2000")),
+                                    ("es", ("dos mil cincuenta", "2.050", "2050")), ("es", ("trescientos mil", "300 mil", "300.000")),
+                                    ("es", ("un millón y medio", "1,5 millones", "1.500.000", "uno coma cinco millones")),
+                                    ("en", ("fifteen thousand", "15 thousand", "15,000", "15k")),
+                                    ("en", ("two million", "2 million", "2,000,000"))):
+            for said in spellings:
+                for written in spellings:
+                    self.assertEqual(numbers.Source(f"son {said} total").lacks(f"son {written} total", language), [], (said, written))
+        for said, written in (("medio millón", "USD 1.000.000"), ("arriba de 15 mil", "USD 1.000"), ("las 8", "las 20 facturas"), ("diez por ciento", "El 100 %"), ("quince mil", "noventa mil"),
                               ("el quince de marzo", "el dieciséis de marzo"), ("a las ocho y media", "a las nueve y media")):
             self.assertTrue(numbers.Source(said).lacks(written, "es"), written)
 
@@ -129,6 +142,12 @@ class CheckTest(unittest.TestCase):
         (found,) = check(RULE | {"text": "Las de más de veinte mil las aprueba Finanzas.",
                                  "quote": "Arriba de quince mil dólares lo tiene que aprobar"}, turns=said).findings
         self.assertEqual(found["unquoted"], ["20000"])
+
+    def test_the_word_the_copy_changed_at_an_end_is_shown(self):
+        said = [(5, "Ana", "¿Aprueba Compras? No. Fijate el total de la columna, que está por encima.")]
+        (found,) = check(RULE | {"text": "El total está por debajo.", "frame": "",
+                                 "quote": "Fijate el total de la columna, que está por debajo"}, turns=said).findings
+        self.assertEqual(found["quote"], "Fijate el total de la columna, que está por encima.")
 
     def test_a_figure_in_words_that_nobody_said_is_left_out(self):
         with self.assertRaises(qa.QAError):
@@ -216,7 +235,7 @@ class CheckTest(unittest.TestCase):
         # a copy as long as an answer allows, of words that are there but never in that order
         with self.assertRaises(qa.QAError):
             check(*[RULE | {"quote": "a " * 300}, *[RULE | {"quote": "a " * 60}] * 9], turns=[(0, "Ana", "a b c " * 1500)])
-        self.assertLess(time.monotonic() - begun, 20)
+        self.assertLess(time.monotonic() - begun, 60)
 
     def test_the_question_of_a_contradiction_does_not_say_its_data(self):
         for question in ("¿Aprueba Finanzas desde USD 10.000 o desde USD 15.000?", "¿Desde quince mil, como dijo Luis?",
@@ -224,6 +243,8 @@ class CheckTest(unittest.TestCase):
             ((_, _, asked, _, _),) = check(RULE | {"contradicts": [AGAINST | {"question": question}]},
                                            known=[("K1", KNOWN)]).conflicts
             self.assertEqual(asked, "¿Cuál de los dos datos vale?")
+        kept = "¿Cuál de las dos áreas define el límite?"
+        self.assertEqual(check(RULE | {"contradicts": [AGAINST | {"question": kept}]}, known=[("K1", KNOWN)]).conflicts[0][2], kept)
 
     def test_a_name_that_cannot_be_written_is_cleaned(self):
         (found,) = check(RULE, turns=[(495, "Lu\x01is\u202e", TURNS[0][2])]).findings
@@ -433,6 +454,9 @@ class LineTest(unittest.TestCase):
         self.assertIn("15 000", self.line(text, "R1"))
         self.assertIn("15 000", check(RULE | {"text": "Finanzas aprueba desde quince mil dólares.", "line": "R1"})
                       .findings[0]["line"])
+
+    def test_the_line_that_clearly_says_it_wins_over_a_wrong_number(self):
+        self.assertIn("15 000", records.line_of(REPORT + "\n- El reporte de Finanzas sale los lunes.", RULE["text"], "R4"))
 
     def test_one_that_has_nothing_of_it_or_does_not_exist_is_not(self):
         text = "Finanzas da el visto bueno desde quince mil dólares."

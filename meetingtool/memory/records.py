@@ -418,18 +418,19 @@ def line_of(report, text, named=""):
     """The line of the report that says what a finding says, as it is
     compared (same()), or "" if none does: the one `named` ("R3", as
     numbered() writes it) if it has any word of the finding, since a report
-    may say it with other words, or the one that says most of it."""
+    may say it with other words, or the one that clearly says it."""
     asked = search.words(text)
-    number = re.fullmatch(r"\[?R([1-9][0-9]{0,4})\]?", named)
-    if number and int(number.group(1)) <= len(_lines(report)):
-        plain, line = _lines(report)[int(number.group(1)) - 1]
-        if asked & search.words(line):
-            return plain
     best, score = "", 0.0
     for plain, line in _lines(report):
         found = len(asked & search.words(line)) / len(asked) if asked else 0
         if found > score:
             best, score = plain, found
+    number = re.fullmatch(r"\[?R([1-9][0-9]{0,4})\]?", named)
+    if number and int(number.group(1)) <= len(_lines(report)):
+        plain, line = _lines(report)[int(number.group(1)) - 1]
+        shared = len(asked & search.words(line))
+        if shared and (score < 0.75 or shared * 2 >= len(asked)):
+            return plain
     return best if score >= 0.75 else ""
 
 

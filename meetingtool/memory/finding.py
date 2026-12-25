@@ -10,6 +10,7 @@ data are not in the two findings it names. None counts until a person says so.
 """
 
 import bisect
+import collections
 import dataclasses
 import math
 import re
@@ -80,6 +81,11 @@ _BESIDE = 4  # words before a fragment where a negation of it may be
 _ASIDE = 3  # what another person says in the middle ("ajá") does not cut what one is saying
 
 
+def _denies(words, first=None):
+    """True if one of those words (of the `first` ones) denies something: "sin embargo" does not."""
+    return any(word in _NEGATIONS and words[at + 1:at + 2] != ["embargo"] for at, word in enumerate(words[:first]))
+
+
 def _words(text):
     """[(word as it is compared, where it begins, where it ends)] of a text."""
     return [(plain, one.start(), one.end()) for one in re.finditer(r"\w+", text) for plain in qa.plain_words(one.group())]
@@ -100,10 +106,10 @@ def _in_order(wanted, words):
 
 
 def _aligned(wanted, words, need, stretch):
-    """The places in `words` of the most words of `wanted` that are there in
-    the same order, within `stretch` words, or None if they are fewer than
+    """(The places in `words` of the most words of `wanted` that are there in
+    the same order, how many of `wanted` are before the first and after the last), within `stretch` words, or None if they are fewer than
     `need`: the shortest of the first stretches that have them."""
-    firsts, best, limit = set(wanted[:len(wanted) - need + 1]), None, len(words)
+    firsts, best, limit, edges = set(wanted[:len(wanted) - need + 1]), None, len(words), (0, 0)
     for begin, word in enumerate(words):
         if begin >= limit:
             break
@@ -119,7 +125,7 @@ def _aligned(wanted, words, need, stretch):
                 row.append(rows[-1][index] + 1 if want == said else max(rows[-1][index + 1], row[index]))
             rows.append(row)
         limit = min(limit, begin + stretch)
-        found, at = [], len(there)
+        found, at, rowed = [], len(there), []
         while at and rows[-1][at - 1] == rows[-1][at]:
             at -= 1
         for row in range(len(wanted), 0, -1):
@@ -128,10 +134,11 @@ def _aligned(wanted, words, need, stretch):
                     at -= 1
                 at -= 1
                 found.append(begin + at)
+                rowed.append(row)
         found.reverse()
         if best is None or (len(found), best[-1] - best[0]) > (len(best), found[-1] - found[0]):
-            best = found
-    return best
+            best, edges = found, (rowed[-1] - 1, len(wanted) - rowed[0])
+    return best and (best, *edges)
 
 
 class Said:
@@ -154,13 +161,15 @@ class Said:
             other += 1
         return found if len(found) == span else None
 
-    def _literal(self, there, places):
+    def _literal(self, there, places, before, after):
         """What those turns say from the first to the last of those places,
-        with the negation said just before, if there is one."""
+        with as many words more at each end as the copy has others there, and
+        with the negation said just before in the same sentence, if any."""
         every = [(at, *word) for at in there for word in self.words[at]]
-        first, last = places[0], places[-1]
+        first, last = max(0, places[0] - before), min(len(every) - 1, places[-1] + after)
         for before in range(max(0, first - _BESIDE), first):
-            if every[before][0] == every[first][0] and every[before][1] in _NEGATIONS:
+            if every[before][0] == every[first][0] and _denies([word[1] for word in every[before:before + 2]][:2], 1) \
+                    and not re.search(r"[.?!;:]", self.turns[every[first][0]][2][every[before][3]:every[first][2]]):
                 first = before
                 break
         parts = []
@@ -175,16 +184,17 @@ class Said:
         return every[first][0], records.one_line(" ".join(parts), SAID_CHARS)
 
     def _search(self, wanted, order, need, spans=(1, 2, 3)):
+        counted = collections.Counter(wanted)
         for span in spans:
             for at in order:
                 there = self._going_on(at, span)
                 known = set().union(*(self.sets[one] for one in there)) if there else ()
-                if sum(word in known for word in wanted) < need:
+                if sum(times for word, times in counted.items() if word in known) < need:
                     continue
                 places = _aligned(wanted, [word for one in there for word, _, _ in self.words[one]], need,
                                   len(wanted) + max(4, len(wanted) // 2))
                 if places:
-                    return self._literal(there, places)
+                    return self._literal(there, *places)
         return None
 
     def find(self, quote, near):
@@ -198,7 +208,7 @@ class Said:
         if found is None:
             return None
         said = qa.plain_words(found[1])
-        denied = bool(_NEGATIONS & set(said)) == bool(_NEGATIONS & set(wanted)) or set(wanted) <= set(said)
+        denied = _denies(said) == _denies(wanted) or set(wanted) <= set(said)
         return found if denied and not any(numbers.Source(found[1]).lacks(quote, one) for one in ("es", "en")) else None
 
     def answer(self, reply, after, near):
@@ -306,7 +316,8 @@ def _conflict(entry, finding, known, source, language):
             or records.same(here) == records.same(there) or not records.holds(here, finding["text"])
             or not records.holds(there, other["text"]) or proposal._links(question) or writer.FRAME_LIKE.search(question)):
         return None
-    if _names(question, here, there) or source.lacks(question, language):  # shown where one of the data must not be
+    apart = [one for one in source.lacks(question, language) if not re.fullmatch(r"\d|10", one)]  # "las dos áreas"
+    if _names(question, here, there) or apart:  # it is shown where one of the data must not be
         question = texts.Message("memory.which_one").text(language)
     return finding, other["id"], question, here, there
 

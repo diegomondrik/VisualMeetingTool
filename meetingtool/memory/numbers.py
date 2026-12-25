@@ -6,12 +6,16 @@ against the other. Spanish and English.
 """
 
 import dataclasses
+import functools
 import re
 import unicodedata
 from decimal import Decimal
 
 from meetingtool.review import proposal
 from meetingtool.summary import qa
+
+
+_ZERO = ("cero", "zero")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -27,6 +31,11 @@ class _Words:
     half: tuple
     point: tuple
     ordinals: dict
+
+    @functools.cached_property
+    def starts(self):
+        """The words a number may begin with."""
+        return {*self.small, *self.tens, *self.hundreds, *self.ones, self.thousand, *self.half, *self.ordinals, *_ZERO}
 
 
 def _numbered(words, start, step=1):
@@ -60,9 +69,20 @@ _MONTHS = set("enero febrero marzo abril mayo junio julio agosto septiembre seti
 _WORD = re.compile(r"[^\W\d_]+|\d+(?:[.,:]\d+)*|[^\w\s-]")
 _CLOCK = re.compile(r"(?<![\d:.,])(\d{1,2}):(\d{2})(?!\d)")
 _DOTTED = re.compile(r"\b(las|la|at|by) (\d{1,2})\.([0-5]\d)(?![\d.,]*\d|\s*(?:%|por ciento|per ?cent|mil))", re.I)
-# An hour said with no minutes: "a las 20", "20 horas", "8 pm".
-_WHOLE_HOUR = re.compile(r"\b(?:las|la|at|by|until|before|after|from) (\d{1,2})(?![\d:.,]*\d)|"
-                         r"(?<![\d:.,])(\d{1,2}) ?(?:horas|hora|hs|h|am|pm|a\.m\.|p\.m\.|o'clock)\b", re.I)
+# An hour said with no minutes: "a las 20", "8 pm"; and two of them: "de 8 a 5".
+_WHOLE_HOUR = re.compile(r"\b(?:(?:a|desde|hasta|para|de) las?|at|until) (\d{1,2})(?![\d:.,]*\d)|"
+                         r"(?<![\d:.,])(\d{1,2}) ?(?:am|pm|a\.m\.|p\.m\.|o'clock)", re.I)
+_BETWEEN = re.compile(r"\b(?:de|from) (\d{1,2}) (?:a|to) (\d{1,2})(?![\d:.,]*\d)", re.I)
+# What is counted with a half said after it: "dos años y medio".
+_UNITS = set("ano anos mes meses semana semanas dia dias hora horas minuto minutos punto puntos metro metros kilo kilos "
+             "year years month months week weeks day days hour hours minute minutes point points".split())
+
+
+def _plain(word):
+    """A word in lower case, with no accents."""
+    word = word.casefold()
+    return word if word.isascii() else "".join(
+        char for char in unicodedata.normalize("NFKD", word) if not unicodedata.combining(char))
 
 
 class _Reader:
@@ -134,8 +154,14 @@ class _Reader:
         """The same below a million, with its half or its decimals."""
         words, start = self.of, at
         value, at = self._group(at)
-        if value is None and self.at(at) in words.ones and self.at(at + 1) in (words.thousand, *words.million, *words.point):
-            value, at = 1, at + 1
+        if value is None:
+            word, scales = self.at(at), (words.thousand, *words.million)
+            if word in words.ones and (self.at(at + 1) in (*scales, *words.point) or self._half(at + 1)):
+                value, at = 1, at + 1
+            elif word in _ZERO:
+                value, at = 0, at + 1
+            elif word[:1].isdigit() and ":" not in word and self.at(at + 1) in scales:  # "15 mil"
+                value, at = qa.number(word), at + 1
         if value is not None:
             if self.at(at) in words.point:
                 digits, after = self._decimals(at + 1)
@@ -186,7 +212,7 @@ def _clock(reader, at, language):
         hour, after = 1, at + 1
     if hour is None and re.fullmatch(r"\d{1,2}", reader.at(at)):
         hour, after = int(reader.at(at)), at + 1
-    if hour is None or hour > 24:
+    if hour is None or hour > 24 or language == "en" and hour in (19, 20):  # "by twenty twenty-seven" is a year
         return None
     if language == "es" and reader.at(after) in ("y", "menos"):
         less, word = reader.at(after) == "menos", reader.at(after + 1)
@@ -201,19 +227,35 @@ def _clock(reader, at, language):
     return None
 
 
+def _with_half(reader, at):
+    """(2.5, "años", next place) of "dos años y medio", or None."""
+    word = reader.at(at)
+    value, after = reader.number(at)
+    if value is None and (word in reader.of.ones or re.fullmatch(r"\d{1,3}", word)):
+        value, after = int(word) if word.isdigit() else 1, at + 1
+    if value is None or reader.at(after) not in _UNITS or not reader._half(after + 1):
+        return None
+    return Decimal(value) + Decimal("0.5"), after, reader._half(after + 1)
+
+
 def digits(text, language):
     """A text with its numbers, its dates and its times said in words written
     with digits. "un" and "one" alone are left: they are mostly an article."""
     text = unicodedata.normalize("NFC", text)
     found = list(_WORD.finditer(text))
-    words = ["".join(char for char in unicodedata.normalize("NFKD", one.group().casefold())
-                     if not unicodedata.combining(char)) for one in found]
+    words = [_plain(one.group()) for one in found]
     reader, parts, copied, at = _Reader(words, language), [], 0, 0
     while at < len(words):
+        if words[at] not in reader.of.starts and not words[at][0].isdigit():
+            at += 1
+            continue
         said, after = None, at
         clock = _clock(reader, at, language) if at and words[at - 1] in _HOUR[language] else None
+        halved = None if clock else _with_half(reader, at)
         if clock:
             said, after = clock
+        elif halved:
+            said, after = f"{_written(halved[0])} {found[halved[1]].group()}", halved[2]
         elif words[at] in reader.of.ordinals and (
                 {reader.at(at - 1) if at else "", reader.at(at + 1), reader.at(at + 2) if reader.at(at + 1) in ("de", "of") else ""}
                 & _MONTHS):
@@ -241,9 +283,12 @@ class Source:
     """What some texts say, to check another against it."""
 
     def __init__(self, *said):
-        every = [text for one in said for text in (one, *(digits(one, language) for language in _LANGUAGES))]
+        # a line ends a number or not: it may be another person's, or the same one going on
+        lines = [text for one in said for text in ((one, one.replace("\n", " ; ")) if "\n" in one.strip() else (one,))]
+        every = [*said, *(digits(text, language) for text in lines for language in _LANGUAGES)]
         read = proposal._supported(*every)
-        hours = {int(first or second) for text in every for first, second in _WHOLE_HOUR.findall(text)}
+        hours = {int(hour) for text in every for pattern in (_WHOLE_HOUR, _BETWEEN)
+                 for found in pattern.findall(text) for hour in found if hour and int(hour) <= 24}
         self.times = set().union(*map(_times, every)) | {(hour % 12, 0) for hour in hours}
         whole = {Decimal(hour) for text in every for hour, minutes in _CLOCK.findall(text) if minutes == "00"}
         one = {Decimal(1)} if any(re.search(r"\b(?:una?|uno|one)\b", text, re.I) for text in said) else set()
@@ -251,6 +296,9 @@ class Source:
 
     def lacks(self, text, language):
         """The figures, dates and times of a text that these ones do not say, as written with digits."""
-        text = digits(text, language)
-        return list(dict.fromkeys(proposal._unsupported(text, self.read) + [
+        text = _WHOLE_HOUR.sub(lambda one: " " if (int(one.group(1) or one.group(2)) % 12, 0) in self.times else one.group(),
+                               digits(text, language))
+        lacking = [one for one in proposal._unsupported(text, self.read)  # "dos mil" is a year too: 2000
+                   if not (re.fullmatch(r"\d{4}", one) and Decimal(one) in self.read.figures)]
+        return list(dict.fromkeys(lacking + [
             one.group() for one in _CLOCK.finditer(text) if not _times(one.group()) <= self.times]))
