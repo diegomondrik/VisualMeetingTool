@@ -1,0 +1,82 @@
+schema_version: "1"
+id: 01MANN7A1MQG30W6AWD5B8VW13
+objective: >
+  Sixth work of version 3.0.0, with the sketch the owner approved on 2026-12-24
+  («el boceto 5 esta ok»): the report says what it could not know; the person
+  looks again at those minutes of the meeting, or at others, and accepts or
+  discards the change proposed; the report can be corrected in the
+  application, with every version kept; an answer corrected later in the
+  meeting says what had been said before; and the difference between the
+  recording and the transcript is set once for each meeting.
+lane: standard
+affected_surfaces:
+  - "README.md"
+  - "docs/MAINTAINING.md"
+  - "docs/manual/user-manual.html"
+  - "meetingtool/app/company.py"
+  - "meetingtool/app/jobs.py"
+  - "meetingtool/app/media.py"
+  - "meetingtool/app/pages.py"
+  - "meetingtool/app/review_pages.py"
+  - "meetingtool/app/reviews.py"
+  - "meetingtool/app/server.py"
+  - "meetingtool/app/static/app.js"
+  - "meetingtool/app/static/style.css"
+  - "meetingtool/models/__init__.py"
+  - "meetingtool/models/catalog.json"
+  - "meetingtool/report/document.py"
+  - "meetingtool/review/__init__.py"
+  - "meetingtool/review/proposal.py"
+  - "meetingtool/review/search.py"
+  - "meetingtool/review/stretch.py"
+  - "meetingtool/review/versions.py"
+  - "meetingtool/summary/providers.py"
+  - "meetingtool/summary/qa.py"
+  - "meetingtool/summary/writer.py"
+  - "meetingtool/texts/en.py"
+  - "meetingtool/texts/es.py"
+  - "tests/test_media.py"
+  - "tests/test_models.py"
+  - "tests/test_proveedores.py"
+  - "tests/test_review.py"
+  - "tests/test_texts.py"
+  - "tests/test_user_manual.py"
+  - "tools/compare_models.py"
+  - "docs/evidence/01MANN7A1MQG30W6AWD5B8VW13/**"
+  - ".ingol/work-items/01MANN7A1MQG30W6AWD5B8VW13/**"
+acceptance:
+  - id: AC01
+    description: >
+      What the summary could not know, and the answers of the register that
+      relied on a screen with no image, are listed on the meeting's page, and
+      never invented in the report. A search for something else finds its
+      minutes on this computer, with nothing sent.
+  - id: AC02
+    description: >
+      Before a stretch is looked at, the page says what is sent, to whom and
+      how it is paid. Only the screens that change in at most five minutes,
+      what was said in them and the part of the report to correct are sent,
+      never the video. It is under the caps of the project and of the month.
+      For a meeting processed from the conversation only, nothing is sent
+      without the person's permission.
+  - id: AC03
+    description: >
+      What a model answers changes nothing until a person accepts it, also when
+      stretches are looked at automatically. A figure or a date with no support
+      in what was said, what was written or what was copied from a screen sent
+      is refused, and so is a change outside the part of the report asked for.
+      What cannot be known is said.
+  - id: AC04
+    description: >
+      Accepting a change or saving a correction makes a new version of the
+      report and its Word, with no AI, and keeps the ones before. A failure
+      half way leaves the current report whole. A Word changed outside the
+      program is not lost and the page says it. What the project knows follows
+      the corrected text.
+  - id: AC05
+    description: >
+      An answer of the register corrected later in the meeting shows the
+      corrected datum and what was said before, by whom and when, both checked
+      against the transcript. The difference between the video and the
+      transcript is set once for each meeting. The project's tests pass on the
+      pull request.
