@@ -241,8 +241,8 @@ projects and their meetings with the summary or the register, their frames,
 the Word report to open and what each cost; a form to process a new meeting
 (the transcript, and the recording if there is one, uploaded from the
 browser; type, language, format and estimated spending ceiling); and the settings (the
-application's language, the company's name and logo, the Gemini key, never
-shown back, and the company's Word template). Keep the window it was started
+application's language, the company's name and logo, how the AI is paid, the
+model of each task, the spending caps, the keys, never shown back, and the company's Word template). Keep the window it was started
 from open while it is used.
 
 The application speaks Spanish, or English if it is set so in its settings:
@@ -264,7 +264,7 @@ reading (for the summary), summary or register, Word report. One estimated
 ceiling (see above: list prices, not a guarantee) covers the whole run, and the
 run stops if an answer cost more than estimated. The meeting is added to its project only once its Word
 report is built; if a stage fails, the meeting is not added and the page says
-which stage failed, why and what was spent. What Gemini already answered is
+which stage failed, why and what was spent. What the AI already answered is
 not thrown away: a failed run that paid for something keeps its folder in
 `<data>/<project>/processing/<run>/`, listed in the project's page, and
 processing the same meeting again (the same transcript and format) continues

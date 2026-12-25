@@ -19,28 +19,53 @@ own, and the application runs the same functions in this order.
 - Summary or register: `writer.write_summary` writes `summary.md`;
   `qa.write_register` writes `qa.json` and the register as `summary.md`
   (`python -m meetingtool.summary`, with `--format qa` for the register).
-  The summary is written by the model chosen from `providers.MODELS`
-  (WI-2.0.0, amendment 1): `providers.DEFAULT_MODEL` (GPT-6.1 Sol, OpenAI)
-  unless Settings (`company.summary_model`) or `--model` say another. The
-  frames and the register are always Gemini's.
+  In the application each task has its model (`company.task_model`), among
+  those of the list in use for the way of paying chosen. The commands write
+  the summary with `providers.DEFAULT_MODEL` unless `--model` says another,
+  and use Gemini for the frames and the register.
 - Report: `document.build_report` builds `summary.docx` from `summary.md` and
   its frames, with no network (`python -m meetingtool.report build`).
 
 `python -m meetingtool.projects` keeps projects and meetings
 (`store.add_meeting`). `python -m meetingtool app` starts the application
 (`server.serve`): a server on 127.0.0.1 whose `jobs.Runner` runs the stages
-in a thread, one run at a time, under one spending ceiling for the whole run
-(`jobs.default_ceiling`, never under `providers.CEILING_FLOOR`, shared through
-`gemini.new_counters`). Every text the program says is an entry of
+in a thread, one run at a time, under the spending caps of Settings
+(`spending.Meter`, shared through `gemini.new_counters`). Every text the program says is an entry of
 `meetingtool/texts/<language>.py`.
 
-The summary's providers (`meetingtool/summary/providers.py`):
+The list of models (`meetingtool/models/catalog.json`, read by `models.check`):
 
-- Each `providers.Model` has its provider, its prices with the day each holds
-  from, and whether it was tested in the application. A cost is counted at
-  the price of the day it is paid (`gemini.price_on`, `gemini.today`), for the
-  summary and for the frames (`gemini.PRICES`). A new model or a new price is
-  a line in that list, with its source and date in the commit.
+- Each model has its price with the day each holds from, the tasks it may do
+  and through what (a key or the ChatGPT subscription), and whether that was
+  tested; `recommended` says one for each way of paying and task. A way of
+  paying other than the first three is offered only if it is there: that is
+  how "Claude only" is turned on or off.
+- Settings brings the list published in `main` (`company.find_models`,
+  `models.fetch`) and uses it if its `revision` is higher: raise `revision` and
+  `updated` in every change. No model in use changes by itself, except one that
+  is taken out: its place goes to the one `successors` names (of the same
+  company), or to the recommended one, and Settings says it. If that one is of
+  another company, the application asks the person to choose before it
+  processes a meeting. A price under a quarter of the one the installed version
+  carries is refused as a mistake. Do not take a way of paying out once it was
+  published: whoever uses it refuses the whole list.
+- A new version of the application can recommend a model of another company to
+  someone who never chose one, with several keys: say it in its release notes.
+- `reviewed` is the newest version somebody looked at of each provider: the
+  models later than it are shown as not tested (`models.unreviewed`). When a
+  new one is looked at and discarded, raise it.
+- Check by hand the price of a model that is new to the list: nothing else can
+  tell that it is a mistake.
+- To add or recommend a model: put it in the list as untested, with its price
+  and its source in the commit; compare it with `tools/compare_models.py`,
+  whose first lines say how; show the owner `page.html`; and change the list
+  with their approval, through a pull request.
+
+The providers (`meetingtool/summary/providers.py`):
+
+- `providers.use` puts a list in use in the process; `providers.MODELS` is made
+  from it. A cost is counted at the price of the day it is paid
+  (`gemini.price_on`, `gemini.today`).
 - Each `providers.Provider` says where the request goes and with which header
   (`providers.Provider.headers`), what it holds (`providers.Provider.payload`),
   and turns the answer into Gemini's shape (`providers.Provider.normalize`), so
@@ -52,10 +77,11 @@ The summary's providers (`meetingtool/summary/providers.py`):
   the others are read, saved and deleted by name (`server.App.saved_keys`,
   `server.App.key_provider`); `jobs.Runner.start` checks both keys before
   anything is spent.
-- Ceilings: `providers.needed_ceiling` is what a run needs with a model (two
-  summary attempts at the worst case plus the frames); `jobs.check_request`
-  refuses a lower one. `providers.summary_ceiling` is the summary's own
-  default on the command line.
+- The frames and the register are written in Gemini's shape, and
+  `providers.KeyChannel` puts them in the provider's
+  (`providers.Provider.from_gemini`; OpenAI's is not written, and the list may
+  not offer it). `providers.summary_ceiling` is the summary's own default on
+  the command line.
 - What each provider receives is in the user manual's Privacy section; keep it
   true when a provider or a model is added.
 

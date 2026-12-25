@@ -35,8 +35,6 @@ from pathlib import Path
 
 from meetingtool import texts
 
-# The model that reads the frames and writes the register when there is no Google key (measured on 2026-12-23).
-READER_MODEL = "gpt-6.2-sol"
 # The oldest Codex these requests were tried with: 0.160 refuses the newer models.
 MINIMUM_VERSION = (0, 166)
 REQUEST_TIMEOUT = 1500
@@ -299,6 +297,8 @@ class Channel:
     """One model reached through the subscription."""
     codex: Codex
     model: str
+    free = True
+    prices = None
 
     @property
     def url(self):

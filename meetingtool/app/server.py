@@ -36,7 +36,7 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from meetingtool import spending, texts
+from meetingtool import models, spending, texts
 from meetingtool.app import company, jobs, library, media, pages
 from meetingtool.channels import chatgpt
 from meetingtool.projects import store
@@ -309,7 +309,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except app.report_error as error:
                 template, problem = None, error.text(view.language)
             return self._html(pages.settings_page(view, lengths, company.company(data_dir), template, problem,
-                                                  company.summary_model(data_dir), self._payment(),
+                                                  self._models(), self._payment(),
                                                   company.caps(data_dir), self._month(view),
                                                   company.caps_problem(data_dir)))
         if path == "/" + EXAMPLE_NAME:
@@ -359,12 +359,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._file(library.loose_file(data_dir, parts[1], parts[3]), name)
         raise library.NotFound(path)
 
+    def _models(self):
+        """What Settings shows of the models: the one of each task, and what
+        the last search found."""
+        data_dir = self.app.data_dir
+        return {"chosen": {task: company.task_model(data_dir, task) for task in models.TASKS},
+                "found": company.models_found(data_dir), "lost": company.lost(data_dir)}
+
     def _payment(self):
         """What Settings shows of how the AI is paid; Codex is looked for only
         when the way chosen uses it."""
         chosen = company.payment(self.app.data_dir)
         return {"chosen": chosen, "training_off": company.training_off(self.app.data_dir),
-                "status": self.app.runner.codex.status() if chosen != "keys" else None}
+                "status": self.app.runner.codex.status() if chosen in ("combined", "chatgpt") else None}
 
     def _month(self, view):
         """What Settings shows of this month's spending."""
@@ -417,9 +424,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             provider = app.key_provider(data.get("provider", "gemini"))
             deleted = app.delete_key() if provider is providers.GEMINI else app.delete_key(provider.key_name)
             return self._json({"deleted": bool(deleted)})
-        if path == "/api/summary-model":
-            company.set_summary_model(data_dir, data.get("model"))
-            return self._json({"model": data["model"]})
+        if path == "/api/models":
+            company.set_models(data_dir, {task: data[task] for task in models.TASKS if task in data})
+            return self._json({"saved": True})
+        if path == "/api/models/recommended":
+            company.recommended_models(data_dir)
+            return self._json({"saved": True})
+        if path == "/api/models/find":
+            if app.runner.running():
+                raise jobs.JobError("app.run.busy")
+            company.find_models(data_dir, app.read_key, app.fetch_models, app.runner.idle)
+            return self._json({"found": True})
         if path == "/api/caps":
             company.set_caps(data_dir, data)
             return self._json({"caps": company.caps(data_dir)})
@@ -599,11 +614,14 @@ class App:
 
     def __init__(self, data_dir, *, port=0, token=None, read_key=None, save_key=None, delete_key=None,
                  endpoint=gemini.ENDPOINT, sleep=time.sleep, retry_delays=None, opener=None,
-                 default_language=texts.DEFAULT_LANGUAGE, endpoints=None, codex=None, choose_video=None):
+                 default_language=texts.DEFAULT_LANGUAGE, endpoints=None, codex=None, choose_video=None,
+                 fetch_models=None):
         from meetingtool.reading import credentials
         from meetingtool.report import document
 
         self.data_dir = store.check_data_dir(Path(data_dir))
+        providers.use(models.load(self.data_dir))
+        self.fetch_models = fetch_models or models.get
         # The language until someone chooses one in Settings: the installer's, in the window (WI18).
         self.default_language = default_language
         self.token = token or secrets.token_urlsafe(32)

@@ -173,10 +173,16 @@ def listed_output_tokens(frame_count):
     return min(MAX_OUTPUT_TOKENS, max(LEAST_OUTPUT_TOKENS, 2000 + 1000 * frame_count))
 
 
-def worst_attempt_cost(frame_count, max_output_tokens=None, day=None):
+def prices_of(channel):
+    """What a request through `channel` is paid at: Google's without one, and
+    without looking at one that is not paid."""
+    return PRICES if channel is None or channel.free else channel.prices
+
+
+def worst_attempt_cost(frame_count, max_output_tokens=None, day=None, prices=None):
     """The most one attempt for frame_count frames can cost."""
     max_output_tokens = max_output_tokens or listed_output_tokens(frame_count)
-    return token_cost(PROMPT_TOKENS + frame_count * INPUT_TOKENS_PER_FRAME, max_output_tokens, day=day)
+    return token_cost(PROMPT_TOKENS + frame_count * INPUT_TOKENS_PER_FRAME, max_output_tokens, prices or PRICES, day)
 
 
 def _payload(frames, first, max_output_tokens=MAX_OUTPUT_TOKENS):
@@ -319,15 +325,19 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
     that provider's key header and its answer is turned into Gemini's shape
     before anything reads it; `prices` are that model's.
 
-    With `channel` (meetingtool.channels), the request goes through it, with
-    no key and at no cost: `url`, `key`, `worst` and `prices` are not used.
+    With `channel`, the request goes through it, and `url` and `key` are not
+    used. The person's subscription (meetingtool.channels) is free: neither
+    are `worst` and `prices`. A key's (providers.KeyChannel) is paid at its
+    own prices, which `worst` must have been counted at (prices_of).
 
     With a meter in `counters`, every paid attempt is written down in the
     month's record before it is sent, and one that could go over a cap waits
     for the person; `max_cost_usd` then only stops an `optional` request,
     which is given up and never asked for."""
+    free = channel is not None and channel.free
     if channel is not None:
-        url, worst, prices = channel.url, 0.0, FREE
+        url, prices = channel.url, FREE if free else channel.prices
+        worst = 0.0 if free else worst
     kept = Path(keep) / f"{fingerprint(url, payload)}.json" if keep is not None else None
     if kept is not None:
         found = _kept_answer(kept, check_kept or check)
@@ -339,7 +349,7 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
     what = what if isinstance(what, texts.Message) else texts.External(what)
     why = ""  # the same, for the question of the meter
     delays = list(retry_delays)
-    meter = counters["meter"] if channel is None else None
+    meter = counters["meter"] if not free else None
     images = sum("inline_data" in part for content in payload.get("contents", ()) for part in content["parts"])
     while True:
         if counters["overrun"] is not None:
@@ -374,10 +384,10 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
                 if cost > worst and counters["overrun"] is None:
                     counters["overrun"] = {"what": what, "estimated": float(worst), "cost": float(cost)}
             else:
-                known = None if channel is None else 0.0  # with no usage it is counted at its maximum
+                known = 0.0 if free else None  # with no usage it is counted at its maximum
             if isinstance(answer, dict) and answer.get("modelVersion"):
                 counters["models"].add(str(answer["modelVersion"]))
-        elif channel is None and status in UNKNOWN_STATUS:
+        elif not free and status in UNKNOWN_STATUS:
             known = None
         counters["spent"] += worst if known is None else known
         if known is None:
@@ -406,7 +416,7 @@ def call_checked(url, key, payload, check, worst, what, retry_delays, sleep, cou
                                                   "cost_usd": round(counters["spent"] - spent_before, 6)},
                                                  ensure_ascii=False) + "\n")
             return value
-        if channel is not None and (status is not None or not delays):
+        if free and (status is not None or not delays):
             raise channel.unavailable(reason)  # for the person to decide, as a quota that ran out
         if status is not None and status not in RETRYABLE_STATUS:
             raise ReadingError("gemini.refused", status=status, reason=reason)
@@ -437,7 +447,7 @@ def _read_chunk(url, key, frames, first, retry_delays, sleep, counters, max_cost
     max_output_tokens = max_output_tokens or listed_output_tokens(len(frames))
     return call_checked(url, key, _payload(frames, first, max_output_tokens),
                         lambda answer: check_answer(answer, first, len(frames)),
-                        worst_attempt_cost(len(frames), max_output_tokens),
+                        worst_attempt_cost(len(frames), max_output_tokens, prices=prices_of(channel)),
                         texts.Message("gemini.what.frames", first=first, last=first + len(frames) - 1),
                         retry_delays, sleep, counters, max_cost_usd, keep=keep, channel=channel, optional=optional)
 
@@ -467,7 +477,7 @@ def reread_pointing(readings, url, key, paths, retry_delays, sleep, counters, ma
     if not pointing:
         return readings
     readings = dict(readings)
-    if counters["meter"] is not None and channel is None:
+    if counters["meter"] is not None and (channel is None or not channel.free):
         max_cost_usd = counters["meter"].room(counters["spent"])
     if reserve is not None:
         max_cost_usd -= reserve({name: block + "x" * REPAIRED_CHARS if points(block) else block
@@ -509,7 +519,7 @@ def read_frames(frames_dir, key, endpoint=ENDPOINT, model=MODEL, chunk_size=CHUN
     them, only once every request succeeded and without going over the budget.
     `counters` (from new_counters) is shared with the stages of the same run,
     so the budget covers them together; by default the reading has its own.
-    With `channel`, the frames are read through it, with no key.
+    With `channel`, the frames are read through it, and `key` is not used.
     `reserve` is reread_pointing's: what the summary needs of the budget."""
     check_key(key)
     frames_dir = Path(frames_dir)

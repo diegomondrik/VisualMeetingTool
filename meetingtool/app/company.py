@@ -10,6 +10,7 @@ served. An SVG is refused whatever its name: it can carry a script, which
 would run inside the application.
 """
 
+import contextlib
 import dataclasses
 import io
 import json
@@ -19,8 +20,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from meetingtool import disk, spending, texts
+from meetingtool import disk, models, spending, texts
 from meetingtool.projects import store
+from meetingtool.summary import providers
 
 SETTINGS_NAME = "app-settings.json"
 LOGO_NAMES = {"PNG": "company-logo.png", "JPEG": "company-logo.jpg"}
@@ -105,43 +107,229 @@ def set_language(data_dir, code):
     _change(data_dir, lambda settings: settings.update(language=code))
 
 
-def summary_model(data_dir):
-    """The model that writes the summary (WI-2.0.0, amendment 1): the one
-    chosen in Settings, or providers.DEFAULT_MODEL if none was chosen or the
-    record names a model that is not on the list."""
-    from meetingtool.summary import providers
-    settings = _read(data_dir)
-    chosen = settings.get("summary_model")
-    chosen = providers.SUCCESSORS.get(chosen, chosen) if isinstance(chosen, str) else None
-    if chosen not in providers.MODELS:
-        return providers.DEFAULT_MODEL
-    if payment(data_dir) != "keys" and providers.MODELS[chosen].provider is not providers.OPENAI:
-        return providers.DEFAULT_MODEL  # the subscription only writes with OpenAI's
-    return chosen
-
-
-def set_summary_model(data_dir, model_id):
-    from meetingtool.summary import providers
-    if not isinstance(model_id, str) or model_id not in providers.MODELS:
-        raise SettingsError("app.settings.unknown_model", value=str(model_id)[:80])
-    _change(data_dir, lambda settings: settings.update(summary_model=model_id))
-
-
-# How the AI is paid (WI-3.0.0-2): Google's key for the frames and the register and the person's ChatGPT for the
-# summary; keys alone, as before; or ChatGPT alone.
-PAYMENTS = ("combined", "keys", "chatgpt")
-
-
+# How the AI is paid (WI-3.0.0-2 and -5; meetingtool.models.WAYS): Google's key for the frames and the register and
+# the person's ChatGPT for the summary; ChatGPT alone; one Anthropic key; or a key for each task. The list of models
+# in use says which of them can be offered.
 def payment(data_dir):
-    """The way chosen in Settings; keys alone, as always, until one is."""
-    chosen = _read(data_dir).get("payment")
-    return chosen if isinstance(chosen, str) and chosen in PAYMENTS else "keys"
+    """The way chosen in Settings; keys, as always, until one is."""
+    return _payment(_read(data_dir))
+
+
+def _payment(settings):
+    chosen = settings.get("payment")
+    return chosen if isinstance(chosen, str) and chosen in providers.CATALOG.ways() else "keys"
 
 
 def set_payment(data_dir, value):
-    if not isinstance(value, str) or value not in PAYMENTS:
+    if not isinstance(value, str) or value not in providers.CATALOG.ways():
         raise SettingsError("app.settings.unknown_payment", value=str(value)[:40])
     _change(data_dir, lambda settings: settings.update(payment=value))
+
+
+def _chosen(settings, way, task):
+    """What the person chose for a task, or None: with that way of paying, or
+    the summary's in a version that kept one for all."""
+    kept = settings.get("models")
+    kept = kept.get(way) if isinstance(kept, dict) else None
+    if isinstance(kept, dict) and task in kept:
+        return kept[task]
+    return settings.get("summary_model") if task == "summary" else None
+
+
+def task_model(data_dir, task):
+    """The model that does a task: the one chosen in Settings for the way of
+    paying in use, or the recommended one if none was chosen or that one
+    cannot do it."""
+    way = payment(data_dir)
+    return providers.CATALOG.choice(way, task, _chosen(_read(data_dir), way, task))
+
+
+def lost(data_dir):
+    """What was chosen and the list in use does not have, so that the person
+    has to choose again before a meeting is sent: {"payment": True} for the
+    way of paying, or {task: the id chosen}. Taking the recommended ones
+    without asking could send the meeting to another company."""
+    return _lost(_read(data_dir))
+
+
+def _lost(settings):
+    chosen, catalog = settings.get("payment"), providers.CATALOG
+    if isinstance(chosen, str) and chosen in models.WAYS and chosen not in catalog.ways():
+        return {"payment": True}
+    way, found = _payment(settings), {}
+    kept = settings.get("models")
+    kept = kept.get(way) if isinstance(kept, dict) else None
+    kept = kept if isinstance(kept, dict) else {}
+    if way == "keys":  # where an earlier version's choice could be of any company
+        kept = {"summary": settings.get("summary_model")} | kept
+    for task in models.TASKS:
+        model_id = kept.get(task)
+        if isinstance(model_id, str) and catalog.successors.get(model_id, model_id) not in catalog.options(way, task):
+            found[task] = model_id[:80]
+    return found
+
+
+def check_choices(data_dir):
+    """SettingsError if what was chosen is not in the list any more (lost)."""
+    found = lost(data_dir)
+    if "payment" in found:
+        raise SettingsError("app.model.payment_lost")
+    if found:
+        raise SettingsError("app.model.lost", model=", ".join(sorted(set(found.values()))))
+
+
+def summary_model(data_dir):
+    return task_model(data_dir, "summary")
+
+
+def _keep_models(settings, way, chosen):
+    kept = settings.get("models")
+    kept = dict(kept) if isinstance(kept, dict) else {}
+    kept[way] = (kept[way] if isinstance(kept.get(way), dict) else {}) | chosen
+    settings["models"] = kept
+
+
+def set_models(data_dir, chosen):
+    """Keep the model of each task named in `chosen` ({task: id}), for the
+    way of paying in use."""
+    catalog, way = providers.CATALOG, payment(data_dir)
+    if not isinstance(chosen, dict) or not chosen:
+        raise SettingsError("app.settings.unknown_model", value="")
+    for task, model_id in chosen.items():
+        if task not in models.TASKS or not isinstance(model_id, str) or model_id not in catalog.options(way, task):
+            raise SettingsError("app.settings.unknown_model", value=str(model_id)[:80])
+    _change(data_dir, lambda settings: _keep_models(settings, way, chosen))
+
+
+def recommended_models(data_dir):
+    """Go back to the recommended models for the way of paying in use."""
+
+    def change(settings):
+        way, kept = _payment(settings), settings.get("models")
+        kept = {name: value for name, value in kept.items() if name != way} if isinstance(kept, dict) else {}
+        old = settings.pop("summary_model", None)
+        if isinstance(old, str):  # one for every way, in an earlier version: the others that can use it keep it
+            catalog = providers.CATALOG
+            for name in catalog.ways():
+                if name != way and catalog.successors.get(old, old) in catalog.options(name, "summary"):
+                    kept[name] = {"summary": old} | (kept[name] if isinstance(kept.get(name), dict) else {})
+        settings["models"] = kept
+
+    _change(data_dir, change)
+
+
+def find_models(data_dir, read_key, fetcher=models.get, idle=contextlib.nullcontext):
+    """Bring the published list of models, and ask the providers whose key is
+    saved which ones they have that nobody has reviewed. What each task uses
+    does not change: where another model comes to be recommended, the one in
+    use is kept as the person's choice. For one the new list no longer has,
+    what took its place is shown if it is of the same company; if not, the
+    person has to choose (lost). A list without the way of paying in
+    use is refused, because another way sends the meetings to other companies.
+    What was found is kept to be shown.
+    `idle` gives a context in which no meeting is being processed: the list
+    changes inside it."""
+    caps(data_dir, paying=True)  # settings that cannot be read are not written over: say so before anything
+    before = providers.CATALOG
+    found, text = models.fetch(before, fetcher)
+    news = [{"way": name, "task": task, "id": model_id} for name in found.ways() for task in models.TASKS
+            for model_id in found.options(name, task) if found.tested(name, task, model_id)
+            if name not in before.ways() or model_id not in before.options(name, task)
+            or model_id == found.recommended[name][task] != before.recommended[name][task]]
+    untested, asked, failed = [], [], []
+    for name, provider in providers.PROVIDERS.items():
+        key = read_key() if provider is providers.GEMINI else read_key(provider.key_name)
+        if not key:
+            continue
+        try:
+            untested += [{"provider": name, "id": model_id}
+                         for model_id in models.unreviewed(found, name, key, fetcher)[:20]]
+            asked.append(name)
+        except models.CatalogError:
+            failed.append(name)
+
+    def change(settings):
+        # Read here, and not before the requests: the person may have chosen something while they were made.
+        way = _payment(settings)
+        if way not in found.ways():
+            raise SettingsError("app.model.way_gone")
+        old = settings.get("models_found")
+        old = old if isinstance(old, dict) else {}
+
+        def earlier(name):  # what an earlier search brought and the person did not take is still new to them
+            return [item for item in old[name] if isinstance(item, dict)
+                    and all(isinstance(value, str) for value in item.values())] if isinstance(old.get(name), list) else []
+
+        stay, replaced, waiting = {}, [], _lost(settings)
+        for task in models.TASKS:
+            if task in waiting:
+                continue  # the person still has to choose: what is recommended meanwhile is not their choice
+            chosen = _chosen(settings, way, task)
+            used, now = providers.CATALOG.choice(way, task, chosen), found.choice(way, task, chosen)
+            if used == now:
+                continue
+            if used in found.options(way, task):
+                stay[task] = used
+                continue
+            now = found.choice(way, task, used)
+            if found.models[now].provider != providers.CATALOG.models[used].provider:
+                stay[task] = used  # another company is the person's to choose (lost)
+            else:
+                stay[task] = now
+                replaced.append({"way": way, "task": task, "id": now, "old": providers.MODELS[used].label})
+        if stay:
+            _keep_models(settings, way, stay)
+        settings["models_found"] = {
+            "utc": store._now_utc(), "news": [item for item in earlier("news") if item not in news] + news,
+            "replaced": [item for item in earlier("replaced") if (item.get("way"), item.get("task"))
+                         not in {(one["way"], one["task"]) for one in replaced}] + replaced,
+            "untested": untested, "asked": asked, "failed": failed}
+        if text is not None:  # last, and before the settings are written: if it fails, neither changes
+            models.keep(data_dir, text)
+
+    with idle():
+        if providers.CATALOG is not before:  # another search ended first
+            raise SettingsError("app.model.search_again")
+        path = Path(data_dir) / models.FETCHED_NAME
+        previous = path.read_bytes() if path.is_file() else None
+        try:
+            _change(data_dir, change)
+        except BaseException:  # the list goes back too: a new one without its settings would change models by itself
+            if previous is not None:
+                disk.write_bytes(path, previous)
+            else:
+                path.unlink(missing_ok=True)
+            raise
+        providers.use(found)
+
+
+def models_found(data_dir):
+    """What the last search found, for the screen: {"utc", "news": [(task,
+    id)] for the way of paying in use and not in use yet, "replaced": [(task,
+    id, the name of the one the list no longer has)], "untested":
+    [(provider, id)], "asked", "failed"}, or None if none was made."""
+    kept = _read(data_dir).get("models_found")
+    if not isinstance(kept, dict):
+        return None
+    catalog, way = providers.CATALOG, payment(data_dir)
+
+    def rows(name, *fields):
+        items = kept.get(name)
+        return [tuple(item[field] for field in fields) for item in (items if isinstance(items, list) else ())
+                if isinstance(item, dict) and all(isinstance(item.get(field), str) for field in fields)]
+
+    return {"utc": str(kept.get("utc", "")),
+            "news": [(task, model_id) for name, task, model_id in rows("news", "way", "task", "id")
+                     if name == way and task in models.TASKS and model_id in catalog.options(way, task)
+                     and model_id != task_model(data_dir, task)],
+            "replaced": [(task, model_id, label[:60]) for name, task, model_id, label
+                         in rows("replaced", "way", "task", "id", "old")
+                         if name == way and task in models.TASKS and model_id == task_model(data_dir, task)
+                         and task not in lost(data_dir)],
+            "untested": [(name, model_id) for name, model_id in rows("untested", "provider", "id")
+                         if name in providers.PROVIDERS and model_id not in catalog.models],
+            **{name: [value for value in kept.get(name, ()) if isinstance(value, str) and value in providers.PROVIDERS]
+               if isinstance(kept.get(name), list) else [] for name in ("asked", "failed")}}
 
 
 def caps(data_dir, paying=False):

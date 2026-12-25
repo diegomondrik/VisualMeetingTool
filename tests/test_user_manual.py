@@ -29,7 +29,7 @@ UI_NAMES = (
     "Frames of the video", "Reading of the frames", "Word report", "Saving the meeting in the project",
     "Open the Word report", "What the project already knows", "Kept from runs that failed", "Discard",
     "Language of the application", "Company", "Keys", "New key", "Save the key", "Delete the key",
-    "Model that writes the summary", "Save the model",
+    "AI models", "Save the models", "Look for new models",
     "The company's Word template", "Download an example template",
     "Presale", "Sales or negotiation", "Requirements gathering", "Project kickoff", "Status", "Technical",
     "Training",

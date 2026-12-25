@@ -887,9 +887,10 @@ def revise(payload, error):
     return revised
 
 
-def _seen_worst(prompt):
+def _seen_worst(prompt, prices=None):
     """The most the request about what was seen can cost."""
-    return gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / writer.CHARS_PER_TOKEN, SEEN_OUTPUT_TOKENS)
+    return gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / writer.CHARS_PER_TOKEN, SEEN_OUTPUT_TOKENS,
+                             prices or gemini.PRICES)
 
 
 def _stage(stages, counters, name, call, refusals=()):
@@ -947,11 +948,13 @@ def _write(path, text):
 def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
                    meeting_type=None, language=None, recording=None, endpoint=gemini.ENDPOINT, model=gemini.MODEL,
                    max_cost_usd=writer.MAX_COST_USD, retry_delays=gemini.RETRY_DELAYS, sleep=time.sleep,
-                   counters=None, add_meeting=None, channel=None, conversation_only=False):
+                   counters=None, add_meeting=None, channel=None, conversation_only=False, frames_channel=None):
     """Write the register as summary.md in frames_dir (with qa.json, and the
     reading of the frames it read), only once every request succeeded.
     `counters`, `add_meeting` and `channel` are as for writer.write_summary.
-    `conversation_only` says in it that no image was used."""
+    `conversation_only` says in it that no image was used. The frames are read
+    through `frames_channel`, or through `channel` if there is none."""
+    frames_channel = frames_channel or channel
     gemini.check_key(key)
     frames_dir = Path(frames_dir)
     if not frames_dir.is_dir():
@@ -1011,7 +1014,8 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
         payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                    "generationConfig": {"temperature": 0.3, "maxOutputTokens": MAX_OUTPUT_TOKENS,
                                         "responseMimeType": "application/json"}}
-        worst = gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / writer.CHARS_PER_TOKEN, MAX_OUTPUT_TOKENS)
+        worst = gemini.token_cost((len(prompt) + RETRY_NOTE_CHARS) / writer.CHARS_PER_TOKEN, MAX_OUTPUT_TOKENS,
+                                  gemini.prices_of(channel))
         name = texts.Message("qa.stage.register", part=part, parts=len(windows))
         kept = frames_dir / PARTS_DIR / f"part-{part}-of-{len(windows)}.json"
         digest = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
@@ -1051,14 +1055,14 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
     readings = {}
     if wanted:
         def seen_cost(found):
-            return _seen_worst(build_seen_prompt(questions, needing, found, language))
+            return _seen_worst(build_seen_prompt(questions, needing, found, language), gemini.prices_of(channel))
 
         def read_wanted():
             kept = frames_dir / gemini.KEPT_DIR
             found = gemini.read_listed(url, key, wanted, retry_delays, sleep, counters, max_cost_usd, keep=kept,
-                                       channel=channel)
+                                       channel=frames_channel)
             return gemini.reread_pointing(found, url, key, wanted, retry_delays, sleep, counters, max_cost_usd,
-                                          seen_cost, kept, channel)
+                                          seen_cost, kept, frames_channel)
 
         readings = _stage(stages, counters, texts.Message("qa.stage.frames"), read_wanted, refusals)
     seen = {}
@@ -1067,7 +1071,7 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
         payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
                    "generationConfig": {"temperature": 0.3, "maxOutputTokens": SEEN_OUTPUT_TOKENS,
                                         "responseMimeType": "application/json"}}
-        worst = _seen_worst(prompt)
+        worst = _seen_worst(prompt, gemini.prices_of(channel))
         seen = _stage(stages, counters, texts.Message("qa.stage.seen"), lambda: gemini.call_checked(
             url, key, payload, lambda answer: check_seen(parse_json(answer, texts.Message("qa.what.screen_reading")),
                                                         needing, language),
@@ -1081,8 +1085,10 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
                                  seen=seen.get(q.id), span=needing.get(q.id, [])) for q in questions]}
     gemini.check_estimate(counters)
     if readings:
-        header = [f"# What each frame read for the register shows (read by {channel.label if channel else 'Gemini'})", "",
-                  f"{len(readings)} of {len(frames)} frames, model {channel.model if channel else model}.", ""]
+        header = [f"# What each frame read for the register shows (read by "
+                  f"{frames_channel.label if frames_channel else 'Gemini'})", "",
+                  f"{len(readings)} of {len(frames)} frames, "
+                  f"model {frames_channel.model if frames_channel else model}.", ""]
         _write(frames_dir / READING_NAME, "\n".join(header) + "\n" + "\n\n".join(readings[path.name] for path in wanted)
                + "\n")
     _write(frames_dir / REGISTER_NAME, json.dumps(record, ensure_ascii=False, indent=2) + "\n")

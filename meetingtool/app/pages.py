@@ -13,7 +13,7 @@ import json
 import re
 from urllib.parse import quote
 
-from meetingtool import __version__, spending, texts
+from meetingtool import __version__, models, spending, texts
 from meetingtool.app.jobs import NOTES_BY_LIMIT, STAGE_KEYS
 from meetingtool.projects.store import CONTEXT_LIMIT
 from meetingtool.summary import providers, writer
@@ -28,6 +28,8 @@ TYPE_KEYS = {"presale": "app.type.presale", "negotiation": "app.type.negotiation
 FORMAT_KEYS = {"summary": "app.format.summary", "qa": "app.format.qa"}
 STATE_KEYS = {"pending": "app.state.pending", "running": "app.state.running", "done": "app.state.done",
               "skipped": "app.state.skipped", "failed": "app.state.failed"}
+TESTED_KEYS = {"tested": "app.model.tested", "untested": "app.model.untested"}
+NEWS_KEYS = {"best": "app.model.news.best", "tested": "app.model.news.tested"}
 FAILED_KEYS = {"refused": "app.cost.refused", "unanswered": "app.cost.unanswered", "failed": "app.cost.failed"}
 MONTH_KEYS = ("app.month.1", "app.month.2", "app.month.3", "app.month.4", "app.month.5", "app.month.6", "app.month.7",
               "app.month.8", "app.month.9", "app.month.10", "app.month.11", "app.month.12")
@@ -683,16 +685,17 @@ def _language_block(view):
 PAYMENT_KEYS = {
     "combined": ("app.payment.combined", "app.payment.combined.what", "app.payment.combined.cost"),
     "keys": ("app.payment.keys", "app.payment.keys.what", "app.payment.keys.cost"),
-    "chatgpt": ("app.payment.chatgpt", "app.payment.chatgpt.what", "app.payment.chatgpt.cost")}
-KEYS_INTRO = {"keys": "app.key.intro.keys", "combined": "app.key.intro.combined", "chatgpt": "app.key.intro.chatgpt"}
+    "chatgpt": ("app.payment.chatgpt", "app.payment.chatgpt.what", "app.payment.chatgpt.cost"),
+    "claude": ("app.payment.claude", "app.payment.claude.what", "app.payment.claude.cost")}
 CHATGPT_STEPS = ("app.chatgpt.step1", "app.chatgpt.step2", "app.chatgpt.step3")
 
 
 def _payment_block(view, chosen):
     """How the AI is paid (WI-3.0.0-2): one choice for each way."""
     choices = []
-    for way, (key, what, cost) in PAYMENT_KEYS.items():
-        mark = f" <small>· {view.t('app.model.recommended')}</small>" if way == "combined" else ""
+    for way in providers.CATALOG.ways():
+        key, what, cost = PAYMENT_KEYS[way]
+        mark = f" <small>· {view.t('app.payment.recommended')}</small>" if way == "combined" else ""
         choices.append(f"<label class=\"way\"><input type=\"radio\" name=\"payment\" value=\"{way}\""
                        f"{' checked' if way == chosen else ''}><b>{view.t(key)}{mark}</b>"
                        f"<span>{view.t(what)}</span><span class=\"hint\">{view.t(cost)}</span></label>")
@@ -726,29 +729,84 @@ def _chatgpt_block(view, payment):
     return f"<section class=\"card\"><h2>{view.t('app.chatgpt.title')}</h2>{said}{check}{notice}</section>"
 
 
-def _model_block(view, chosen, payment="keys"):
-    """The model that writes the summary (amendment 1): one choice for each
-    model of the list, with what one summary costs and whether it was tested
-    in the application."""
-    choices = []
-    for model in providers.MODELS.values():
-        if payment != "keys" and model.provider is not providers.OPENAI:
-            continue
-        checked = " checked" if model.id == chosen else ""
-        marks = [model.provider.label]
-        if model.id == providers.DEFAULT_MODEL:
-            marks.append(view.say("app.model.recommended"))
-        if payment == "keys" and not model.tested:
-            marks.append(view.say("app.model.untested"))
-        cost = (view.t("app.model.cost", cost=view.money(providers.shown_cost(model.id))) if payment == "keys"
-                else view.t("app.model.quota"))
-        choices.append(f"<label class=\"choice\"><input type=\"radio\" name=\"model\" value=\"{e(model.id)}\"{checked}> "
-                       f"{e(model.label)} — {e(' · '.join(marks))} <small>{cost}</small></label>")
+TASK_KEYS = {"summary": "app.model.task.summary", "reading": "app.model.task.reading",
+             "register": "app.model.task.register"}
+
+
+def _lost_block(view, lost):
+    """What was chosen and is not in the list any more (company.lost)."""
+    if not lost:
+        return ""
+    said = view.t("app.model.payment_lost") if "payment" in lost else view.t(
+        "app.model.lost", model=", ".join(sorted(set(lost.values()))))
+    return f"<p class=\"notice\">{said[:1].upper()}{said[1:]}.</p>"
+
+
+def _models_block(view, chosen, way, lost=None):
+    """The model of each task: a list to choose from, never a name to type
+    (WI-3.0.0-5). Only those that can do it with that way of paying."""
+    catalog, rows = providers.CATALOG, []
+    for task, title in TASK_KEYS.items():
+        groups = {"tested": [], "untested": []}
+        for model_id in catalog.options(way, task):
+            label = catalog.models[model_id].label
+            if models.WAYS[way][task][0] == "chatgpt":
+                label = view.say("app.model.with_quota", model=label)
+            elif task == "summary":
+                label = view.say("app.model.with_cost", model=label, cost=view.money(providers.shown_cost(model_id)))
+            groups["tested" if catalog.tested(way, task, model_id) else "untested"].append(
+                f"<option value=\"{e(model_id)}\"{' selected' if model_id == chosen[task] else ''}>{e(label)}</option>")
+        options = "".join(f"<optgroup label=\"{view.t(TESTED_KEYS[name])}\">{''.join(found)}</optgroup>"
+                          for name, found in groups.items() if found)
+        best = catalog.models[catalog.recommended[way][task]].label
+        rows.append(f"<label class=\"task\"><b>{view.t(title)}</b><select name=\"{task}\">{options}</select>"
+                    f"<span class=\"hint\">{view.t('app.model.recommended', model=best)}</span></label>")
     return (f"<section class=\"card\"><h2>{view.t('app.model.title')}</h2>"
-            f"<form data-api=\"/api/summary-model\" data-then=\"reload\">{''.join(choices)}"
-            f"<button type=\"submit\">{view.t('app.model.save')}</button><p class=\"message\" role=\"status\"></p>"
-            f"</form><p class=\"hint\">{view.t('app.model.hint' if payment == 'keys' else 'app.model.hint_quota')}</p>"
-            "</section>")
+            f"<p class=\"hint\">{view.t('app.model.hint')}</p>{_lost_block(view, lost)}"
+            f"<form data-api=\"/api/models\" data-then=\"reload\">{''.join(rows)}"
+            f"<button type=\"submit\">{view.t('app.model.save')}</button><p class=\"message\" role=\"status\"></p></form>"
+            "<form data-api=\"/api/models/recommended\" data-then=\"reload\"><button type=\"submit\" class=\"secondary\">"
+            f"{view.t('app.model.back')}</button><p class=\"message\" role=\"status\"></p></form></section>")
+
+
+def _found_block(view, found, way):
+    """What the last search for new models found: those that can be used, with
+    a button, and those nobody has looked at, which cannot."""
+    catalog, said = providers.CATALOG, ""
+    if found is None:
+        said = f"<p>{view.t('app.model.never')}</p>"
+    else:
+        said = f"<p>{view.t('app.model.searched', day=view.day(found['utc']))}</p>"
+    form = ("<form data-api=\"/api/models/find\" data-then=\"reload\"><button type=\"submit\">"
+            f"{view.t('app.model.find')}</button><p class=\"message\" role=\"status\"></p></form>")
+    rows = ""
+    if found is not None:
+        for task, model_id, old in found["replaced"]:
+            rows += (f"<p class=\"notice\">{view.t('app.model.replaced', old=old, new=catalog.models[model_id].label)} "
+                     f"({view.t(TASK_KEYS[task])})</p>")
+        if found["news"]:
+            rows += f"<h3>{view.t('app.model.news', count=len(found['news']))}</h3>"
+        for task, model_id in found["news"]:
+            best = catalog.recommended[way][task] == model_id
+            state = "best" if best else "tested"
+            rows += (f"<div class=\"found\"><span><b>{e(catalog.models[model_id].label)}</b> · {view.t(TASK_KEYS[task])}"
+                     f"<br><span class=\"hint\">{view.t(NEWS_KEYS[state])}</span></span>"
+                     f"<form data-api=\"/api/models\" data-then=\"reload\"><input type=\"hidden\" name=\"{task}\" "
+                     f"value=\"{e(model_id)}\"><button type=\"submit\">{view.t('app.model.use')}</button>"
+                     "<p class=\"message\" role=\"status\"></p></form></div>")
+        if found["untested"]:
+            names = "".join(f"<li>{e(model_id)} ({e(providers.PROVIDERS[name].label)})</li>"
+                            for name, model_id in found["untested"])
+            rows += (f"<h3>{view.t('app.model.unreviewed', count=len(found['untested']))}</h3><ul>{names}</ul>"
+                     f"<p class=\"hint\">{view.t('app.model.unreviewed.hint')}</p>")
+        if not rows:
+            rows = f"<p>{view.t('app.model.nothing')}</p>"
+        for name, key in (("asked", "app.model.asked"), ("failed", "app.model.failed")):
+            if found[name]:
+                labels = ", ".join(providers.PROVIDERS[one].label for one in found[name])
+                rows += f"<p class=\"hint\">{view.t(key, names=labels)}</p>"
+    return (f"<section class=\"card\"><h2>{view.t('app.model.new_title')}</h2>{said}{form}{rows}"
+            f"<p class=\"hint\">{view.t('app.model.new_hint')}</p></section>")
 
 
 KEY_HINTS = {"gemini": "app.key.hint.gemini", "openai": "app.key.hint.openai", "anthropic": "app.key.hint.anthropic"}
@@ -772,7 +830,7 @@ def _key_block(view, provider, length):
             + "</div>")
 
 
-def settings_page(view, key_lengths, company, template_info=None, template_problem="", chosen_model=None,
+def settings_page(view, key_lengths, company, template_info=None, template_problem="", shown=None,
                   payment=None, caps=None, month=None, caps_problem=None):
     """`key_lengths` is each provider's saved key length (0 for none), by
     provider name; a number alone is Gemini's (as before amendment 1)."""
@@ -784,20 +842,27 @@ def settings_page(view, key_lengths, company, template_info=None, template_probl
     way = payment["chosen"]
     blocks = {name: _key_block(view, providers.PROVIDERS[name], key_lengths.get(name, 0))
               for name in ("gemini", "openai", "anthropic")}
-    needed = {"keys": ("gemini", "openai", "anthropic"), "combined": ("gemini",), "chatgpt": ()}[way]
+    chosen = (shown or {}).get("chosen") or providers.CATALOG.recommended[way]
+    needed = [name for name in blocks if any(
+        models.WAYS[way][task][0] == "key" and providers.CATALOG.models[model_id].provider == name
+        for task, model_id in chosen.items())]
+    subscription = any(route == "chatgpt" for route, _ in models.WAYS[way].values())
+    intro = (view.t("app.key.intro", names=", ".join(providers.PROVIDERS[name].label for name in needed)) if needed
+             else view.t("app.key.intro.chatgpt"))
     spare = "".join(block for name, block in blocks.items() if name not in needed)
     keys = "".join(blocks[name] for name in needed) + (
-        f"<details><summary>{view.t('app.key.spare')}</summary><p class=\"hint\">{view.t('app.key.spare_hint')}</p>"
+        f"<details><summary>{view.t('app.key.spare')}</summary><p class=\"hint\">"
+        f"{view.t('app.key.spare_hint' if subscription else 'app.key.spare_hint_keys')}</p>"
         f"{spare}</details>" if spare else "")
     body = (f"<h1>{view.t('app.settings.title')}</h1>"
             + f"<p class=\"hint\">{view.t('app.version', version=__version__)}</p>"
             + _language_block(view) + _company_block(view, company)
-            + _payment_block(view, way) + (_chatgpt_block(view, payment) if way != "keys" else "")
-            + _model_block(view, chosen_model or providers.DEFAULT_MODEL, way)
+            + _payment_block(view, way) + (_chatgpt_block(view, payment) if subscription else "")
+            + _models_block(view, chosen, way, (shown or {}).get("lost")) + _found_block(view, (shown or {}).get("found"), way)
             + _caps_block(view, caps or spending.CAPS, caps_problem)
             + _month_block(view, caps or spending.CAPS, month or {"month": spending.this_month(), "projects": []})
             + f"<section class=\"card\"><h2>{view.t('app.key.title')}</h2>"
-            f"<p class=\"hint\">{view.t(KEYS_INTRO[way])}</p>{keys}"
+            f"<p class=\"hint\">{intro}</p>{keys}"
             + f"</section><section class=\"card\"><h2>{view.t('app.template.title')}</h2>"
             f"{template}<p class=\"hint\">{view.t('app.template.hint')} "
             f"<a href=\"/{e(EXAMPLE_NAME)}\" download>{view.t('app.template.example')}</a>"

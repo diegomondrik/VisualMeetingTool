@@ -1,0 +1,27 @@
+schema_version: "1"
+work_item: 01MAMT2W3VYS8RR185DRH31RMZ
+status: approved
+next_gate: reviews-then-approvals-then-integrate
+owner: "Carlos Diego Mondrik"
+executor: "Claude Code (construction role)"
+branch: "trabajo-5-modelos-de-ia"
+steps:
+  - sketch-approved-by-the-owner
+  - implement
+  - independent-and-security-review
+evaluations:
+  - criterion: AC01
+    method: deterministic
+    control: tests.test_models.ChooseTest and tests.test_modelo_app.ModelSettingsTest.
+  - criterion: AC02
+    method: deterministic
+    control: tests.test_models.CheckTest and FindTest.
+  - criterion: AC03
+    method: deterministic
+    control: tests.test_models.UnreviewedTest, CheckTest and ClaudeSummaryTest.
+  - criterion: AC04
+    method: deterministic
+    control: tests.test_models.ClaudeSummaryTest, ClaudeRegisterTest and FindTest.
+  - criterion: AC05
+    method: deterministic
+    control: tests.test_compare_models and the tests check of the pull request.

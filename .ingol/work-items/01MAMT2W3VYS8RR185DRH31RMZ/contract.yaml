@@ -1,0 +1,68 @@
+schema_version: "1"
+id: 01MAMT2W3VYS8RR185DRH31RMZ
+objective: >
+  Fifth work of version 3.0.0, added by the owner on 2026-12-24 («apruebo el
+  boceto de modelos, construilo antes de la revisión»): each task has its
+  model, chosen from a list; the list of models is data, which the application
+  brings again when asked; a comparison a model passes before it enters it;
+  and a way of paying with one Anthropic key alone, offered only when the list
+  has a Claude model tested for every task.
+lane: controlled
+affected_surfaces:
+  - "README.md"
+  - "docs/MAINTAINING.md"
+  - "docs/manual/user-manual.html"
+  - "meetingtool/app/company.py"
+  - "meetingtool/app/jobs.py"
+  - "meetingtool/app/pages.py"
+  - "meetingtool/app/server.py"
+  - "meetingtool/app/static/style.css"
+  - "meetingtool/channels/chatgpt.py"
+  - "meetingtool/models/__init__.py"
+  - "meetingtool/models/catalog.json"
+  - "meetingtool/reading/gemini.py"
+  - "meetingtool/summary/providers.py"
+  - "meetingtool/summary/qa.py"
+  - "meetingtool/texts/en.py"
+  - "meetingtool/texts/es.py"
+  - "pyproject.toml"
+  - "tests/test_app.py"
+  - "tests/test_chatgpt.py"
+  - "tests/test_compare_models.py"
+  - "tests/test_modelo_app.py"
+  - "tests/test_models.py"
+  - "tests/test_user_manual.py"
+  - "tools/compare_models.py"
+  - "docs/evidence/01MAMT2W3VYS8RR185DRH31RMZ/**"
+  - ".ingol/work-items/01MAMT2W3VYS8RR185DRH31RMZ/**"
+acceptance:
+  - id: AC01
+    description: >
+      Settings shows one list for each task, with only the models that can do
+      it with the way of paying chosen, and no model is typed. Any other is
+      refused. Each way of paying keeps its own choices, and what was chosen in
+      an earlier version holds.
+  - id: AC02
+    description: >
+      Looking for new models brings the published list only if it is whole,
+      right and newer; it changes no model in use, and never while a meeting is
+      processed. One the list no longer has gives its place to one of the same
+      company, and it is said; if there is none, or the way of paying is gone,
+      the person is asked to choose before a meeting is sent. No address, prompt or code comes from it. No key goes to
+      where the list is published, and a provider's key goes only to it.
+  - id: AC03
+    description: >
+      A model that a provider has and the list does not is named and cannot be
+      chosen. Every model that can be chosen has a price above zero, and each
+      paid request is reserved and counted at the price of its model.
+  - id: AC04
+    description: >
+      With one Anthropic key, the frames, the summary and the register go only
+      to Anthropic. That way of paying is not offered while the list does not
+      recommend a model for each of its tasks, as in this version.
+  - id: AC05
+    description: >
+      The comparison makes both models do the same work, hides from two judges
+      of different companies which is which, stays under its most, writes
+      nothing into the repository and changes nothing in the list. The
+      project's tests pass on the pull request.

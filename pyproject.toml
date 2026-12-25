@@ -22,6 +22,7 @@ include = ["meetingtool", "meetingtool.*"]
 
 [tool.setuptools.package-data]
 "meetingtool.app" = ["static/*"]
+"meetingtool.models" = ["catalog.json"]
 
 [tool.setuptools.dynamic]
 version = { attr = "meetingtool.__version__" }

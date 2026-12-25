@@ -355,8 +355,6 @@ TEXTS = {
     "app.company.use_logo": "Use this logo",
     "app.company.remove_logo": "Remove the logo",
     "app.key.title": "Keys",
-    "app.key.intro.keys": "Each provider has its own key, kept in the Windows Credential Manager. Gemini's is always needed "
-                     "(it reads the frames); OpenAI's or Anthropic's only if one of their models writes the summary.",
     "app.key.of": "{provider} key",
     "app.key.saved": "A key is saved ({length} characters). It is never shown.",
     "app.key.none": "No key is saved.",
@@ -370,13 +368,6 @@ TEXTS = {
     "app.key.save": "Save the key",
     "app.key.delete_confirm_of": "Delete the saved {provider} key?",
     "app.key.delete": "Delete the key",
-    "app.model.title": "Model that writes the summary",
-    "app.model.recommended": "recommended",
-    "app.model.untested": "not tested in the application",
-    "app.model.cost": "~{cost} the summary",
-    "app.model.save": "Save the model",
-    "app.model.hint": "It is what the summary costs for a meeting like the test one, in one attempt. The frames are "
-                      "always read by Gemini, and the question register is written by Gemini too.",
     "app.template.title": "The company's Word template",
     "app.template.unusable": "The saved template can no longer be used: {problem}",
     "app.template.unusable_hint": "Upload another one, or stop using it so that reports come out with the neutral "
@@ -457,8 +448,6 @@ TEXTS = {
     "app.request.bad_ceiling": "the meeting's cap must be a number of dollars greater than 0 and up to 5",
     "app.request.project_not_text": "the name and the client are text",
     "app.run.no_key": "no Gemini key is saved: save it in Settings",
-    "app.run.no_key_for": "a {provider} model writes the summary and no {provider} key is saved: save it in Settings "
-                          "or choose another model",
     "app.run.busy": "a meeting is already being processed: wait until it ends",
     "app.run.folder_taken": "there is already a folder {folder} in the project",
     "app.run.closed": "MeetingTool was closed while the meeting was being processed: it was not added to the project",
@@ -466,7 +455,6 @@ TEXTS = {
     "app.open.windows_only": "opening the Word report from here only works on Windows: download it",
     "app.data_folder_in_use": "MeetingTool is already open on {folder}: use that window",
     "app.settings.unknown_language": "there is no language {value!r} for the application",
-    "app.settings.unknown_model": "there is no model {value!r} for the summary",
     "app.key.unknown_provider": "there is no provider {value!r}",
     "app.company.name_not_text": "the company's name is text",
     "app.company.name_too_long": "the company's name can have up to {limit} characters",
@@ -546,9 +534,6 @@ TEXTS = {
         "Your Google key reads the images and writes the question register. Your ChatGPT subscription writes "
         "the summary."),
     "app.payment.combined.cost": "You pay only for Google. The summary uses your plan's quota.",
-    "app.payment.keys": "Keys only",
-    "app.payment.keys.what": "Each step is paid by use with your keys.",
-    "app.payment.keys.cost": "For people without ChatGPT.",
     "app.payment.chatgpt": "ChatGPT only",
     "app.payment.chatgpt.what": (
         "Your subscription does everything: it reads the images and writes the summary or the register."),
@@ -574,10 +559,6 @@ TEXTS = {
     "app.chatgpt.training_why": (
         "The application cannot see that setting: that is why it asks. Without this confirmation it sends no "
         "meeting through the subscription."),
-    "app.model.quota": "uses your quota",
-    "app.model.hint_quota": "With “Keys only”, Claude's and Google's appear too, with their cost.",
-    "app.key.intro.combined": (
-        "Keys are kept in the Windows Credential Manager. The way of paying chosen needs Gemini's."),
     "app.key.intro.chatgpt": "The way of paying chosen needs no key.",
     "app.key.spare": "Other keys, not needed with what you chose",
     "app.key.spare_hint": (
@@ -762,4 +743,57 @@ TEXTS = {
     "js.cap.lower": "Lower this meeting's cap",
     "js.cap.cancel": "Cancel",
     "js.cap.once": "Allowing it does not change the cap: the next meeting asks again.",
+    "app.model.title": "AI models",
+    "app.model.hint": "Those that work with the way of paying chosen. The cost is that of one summary of a meeting like "
+                      "the test one, in one attempt.",
+    "app.model.task.summary": "Write the summary",
+    "app.model.task.reading": "Read the frames",
+    "app.model.task.register": "Write the question register",
+    "app.model.tested": "Tested",
+    "app.model.untested": "Not tested in the application",
+    "app.model.with_cost": "{model}, ~{cost}",
+    "app.model.with_quota": "{model} · uses your quota",
+    "app.model.recommended": "Recommended: {model}",
+    "app.model.save": "Save the models",
+    "app.model.back": "Go back to the recommended ones",
+    "app.model.new_title": "New models",
+    "app.model.never": "You have not looked for new models yet.",
+    "app.model.searched": "Last search: {day}",
+    "app.model.find": "Look for new models",
+    "app.model.news": "Ready to use ({count})",
+    "app.model.news.best": "It is the recommended one: it won in the tests.",
+    "app.model.news.tested": "It is tested.",
+    "app.model.use": "Use this one",
+    "app.model.unreviewed": "They exist, but nobody has tested them yet ({count})",
+    "app.model.unreviewed.hint": "They cannot be chosen: their quality and price are still to be checked.",
+    "app.model.nothing": "There is nothing new.",
+    "app.model.asked": "Asked which models they have: {names}.",
+    "app.model.failed": "No answer from: {names}. Try again later.",
+    "app.model.new_hint": "Looking costs nothing and sends no data of your meetings. Your models do not change until you "
+                          "choose another. If one is withdrawn from the list, the one that takes its place is said "
+                          "here.",
+    "app.model.replaced": "{old} was withdrawn from the list. {new} is used now.",
+    "app.model.lost": "the model you chose ({model}) is no longer in the list: choose another one in Settings, under AI models, before "
+                      "processing a meeting",
+    "app.model.payment_lost": "the way of paying you chose is not available any more: choose another one in Settings "
+                              "before processing a meeting",
+    "app.run.models_changed": "the list of models has just changed: start again",
+    "app.model.way_gone": "the new list does not allow your way of paying: the list and the models of before stay",
+    "app.model.search_again": "another search ended first: look again",
+    "models.invalid": "the list of models cannot be used: {what} is wrong",
+    "models.newer": "the list of models is for a newer version of MeetingTool: update the application",
+    "models.not_fetched": "the list of models could not be fetched: check the internet connection",
+    "app.key.intro": "Keys are kept in the Windows Credential Manager. What you chose needs: {names}.",
+    "app.key.spare_hint_keys": "They are needed only if you choose a model of that company.",
+    "app.run.no_key_for": "you chose a {provider} model and no {provider} key is saved: save it in Settings or choose "
+                          "another model",
+    "app.settings.unknown_model": "the model {value!r} does not work for that task with the way of paying chosen",
+    "app.payment.recommended": "recommended",
+    "app.payment.keys": "Several keys",
+    "app.payment.keys.what": "Each task is paid by use, with the key of the company you choose.",
+    "app.payment.keys.cost": "For those without ChatGPT, or who prefer to mix companies.",
+    "app.payment.claude": "Claude only",
+    "app.payment.claude.what": "One Anthropic key does everything: it reads the frames and writes the summary or the "
+                               "register.",
+    "app.payment.claude.cost": "Paid by use. A Claude Pro or Max plan does not work for this: the key is separate.",
 }
