@@ -39,20 +39,20 @@ STATES = ("pending", "confirmed", "proposed", "open", "answered", "discarded")
 ENDED = ("answered", "discarded", "replaced")  # no longer of the project; shown only when asked for
 OUTCOMES = ("open", "one", "both", "not")
 CLASSES = ("commercial", "consulting")
-# "discovery", which is not offered any more, was for presales too: the person says it if it was not.
-COMMERCIAL_TYPES = ("presale", "negotiation", "discovery")
+# "discovery", which is not offered any more, was for presales too: the person says it if it was one.
+COMMERCIAL_TYPES = ("presale", "negotiation")
 # What a finding is about: the deal between the two companies, or the work itself.
 TOPICS = ("commercial", "work")
 # Words of a price, a cost, a margin or a payment, as they are without accents
 # or capitals. They are the usual ones, not all: the person has the last word.
 _MONEY = re.compile(
-    r"(?<![a-z])(?:precios?|cuest[ae]n?|cost(?:o|os|e|es|s|ar[a-z]*|ab[a-z]+|ad[oa]s?|ing|ly)?|margen(?:es)?|margins?"
-    r"|descuentos?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|hourly|rates?"
-    r"|valor(?: de la| por)? hora|valen?(?= *(?:[$0-9]|us))|salen?(?= *(?:a |en )? *(?:[$0-9]|us))|worth|inversion(?:es)?"
+    r"(?<![a-z])(?:precios?|cuest[ae]n?|cost(?:o|os|e|es|s|ar[a-z]*|ab[a-z]+|ando|ing|ly)?|margen(?:es)?|margins?"
+    r"|descuentos?|descont[a-z]+|descuent[ae]n?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|(?:hourly|daily|day) rates?"
+    r"|valor(?: de la| por)? hora|valen?(?= ?(?:[$0-9]|us[$d]))|salen?(?= (?:a |unos )?(?:[$0-9]|us[$d]))|worth|inversion(?:es)?"
     r"|presupuest[a-z]+|budget[a-z]*|cotiz[a-z]+|quotations?|pric(?:e|es|ed|ing|ey)"
-    r"|pag(?:o|os|a|as|an|ar[a-z]*|ab[a-z]+|ad[oa]s?|amos|ue|ues|uen|uemos)|pay(?:s|ments?|ing|able)?|paid"
-    r"|cobr[a-z]+|charg(?:e|es|ed|ing)|abon(?:o|os|a|an|ar[a-z]*|amos|ado)|factur(?:amos|an|ar[a-z]+|emos)|invoiced"
-    r"|anticipos?|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
+    r"|pag(?:o|os|a|as|an|ar[a-z]*|ab[a-z]+|ad[oa]s?|ando|amos|ue|ues|uen|uemos)|pay(?:s|ments?|ing|able)?|paid"
+    r"|cobr(?!e(?![a-z]))[a-z]+|charg(?:e|es|ed|ing)|abon(?:o|os|a|an|ar[a-z]*|amos|ado)|factur(?:amos|an|ar[a-z]+|ad[oa]|ando|emos)|invoiced"
+    r"|anticipos?|adelantos?|mensualidad(?:es)?|sin cargo|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
     r"|dolar(?:es)?|dollars?|bucks?|pesos|euros?|usd|ars|eur|u[$]s)(?![a-z])|[$\u20ac\u00a3]")
 TEXT_CHARS = 500
 WHY_CHARS = 500
@@ -293,12 +293,13 @@ def add_search(data_dir, project_id, meeting, found, *, label, cost_usd, unknown
         if found is not None:
             if memory.searched(meeting["id"]):
                 raise MemoryFailure("memory.already_searched")
+            now = _meeting(data_dir, project_id, meeting["id"])  # its class may have changed while the answer came
             named = {}
             for item in found.findings:
                 record = {"id": secrets.token_hex(8), "utc": utc, "state": "pending", "history": [], "by": label,
                           "source": {"type": "meeting", "meeting": meeting["id"], "title": meeting["title"],
                                      "date": meeting["date"]}} | item
-                _set_apart(record, meeting)
+                _set_apart(record, now)
                 named[id(item)] = record["id"]
                 memory.findings.append(record)
             for item, known, question, here, there in found.conflicts:
@@ -518,7 +519,7 @@ def after_report(data_dir, project_id, identifier, shown, by, choice):
         _put(memory, row, by, text=_text(now) if choice == "update" else None,
              state="discarded" if choice == "discard" else None)
         if choice == "update":
-            _set_apart(row, store.read_meeting(data_dir, project_id, row["source"].get("meeting")) or {}, new=not spoke)
+            _set_apart(row, _meeting(data_dir, project_id, row["source"].get("meeting")), new=not spoke)
 
 
 def value_of(side, finding):
@@ -550,8 +551,20 @@ def _set_apart(row, meeting, new=False):
     """What speaks of money in a commercial meeting is commercial, whatever
     the model said, unless a person said its topic; `new` is that it did not
     speak of money when they did."""
-    if class_of(meeting) == CLASSES[0] and speaks_of_money(row) and (new or not topic_said(row)):
+    if (class_of(meeting) == CLASSES[0] and topic_of(row) != TOPICS[0] and speaks_of_money(row)
+            and (new or not topic_said(row))):
         row["topic"] = TOPICS[0]
+        _note(row, "", "apart", TOPICS[0])
+
+
+def _meeting(data_dir, project_id, meeting_id):
+    """The record of a finding's meeting as it is now; one that is not there may have been commercial."""
+    return store.read_meeting(data_dir, project_id, meeting_id) or {"meeting_class": CLASSES[0]}
+
+
+def was_set_apart(one):
+    """True if the program, and not the model or a person, is who last said that a finding is commercial."""
+    return next((row["did"] for row in reversed(one["history"]) if row["did"] in ("topic", "apart")), "") == "apart"
 
 
 def class_changed(data_dir, project_id, meeting):

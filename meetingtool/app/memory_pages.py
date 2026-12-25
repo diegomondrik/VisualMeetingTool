@@ -155,7 +155,10 @@ def _topic(view, chosen, name="topic"):
 
 
 def _money(view, one):
-    """A warning for one that speaks of money and is not kept as commercial."""
+    """A warning for one that speaks of money and is not kept as commercial,
+    and why the program kept one that way."""
+    if records.was_set_apart(one):
+        return f"<p class=\"hint\">{view.t('app.topic.apart')}</p>"
     return (f"<p class=\"hint\">{view.t('app.topic.money')}</p>"
             if records.topic_of(one) != records.TOPICS[0] and records.speaks_of_money(one)
             and not any(row["did"] == "topic" for row in one["history"]) else "")
@@ -333,8 +336,8 @@ def _finding(view, project, memory, one, state, opened, frame, conflicts):
     else:
         actions += f"<a class=\"button secondary\" href=\"{address(project, 'conflicts')}\">{view.t('app.finding.see_conflict')}</a>"
     topic = f" · <b>{view.t('app.topic.commercial')}</b>" if records.topic_of(one) == records.TOPICS[0] else ""
-    return (f"<div class=\"finding\" id=\"f-{one['id']}\">{_head(view, one, state)}<p class=\"hint\">{_origin(view, one)}{topic}</p>"
-            f"<details{' open' if opened else ''}><summary>{view.t('app.finding.origin')}</summary>{_quote(view, one)}{_money(view, one)}"
+    return (f"<div class=\"finding\" id=\"f-{one['id']}\">{_head(view, one, state)}<p class=\"hint\">{_origin(view, one)}{topic}</p>{_money(view, one)}"
+            f"<details{' open' if opened else ''}><summary>{view.t('app.finding.origin')}</summary>{_quote(view, one)}"
             f"{_against(view, memory, one, conflicts)}{_history(view, memory, one)}<div class=\"actions\">{actions}</div></details></div>")
 
 

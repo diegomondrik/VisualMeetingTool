@@ -966,6 +966,8 @@ TEXTS = {
         "consultoría, ni al documento salvo que lo pidas. Del trabajo es el desarrollo y su alcance. La IA propone el "
         "tema: revisalo."),
     "app.topic.money": "Habla de dinero. Si es parte del trato con el cliente, cambiá el tema a Comercial.",
+    "app.topic.apart": (
+        "Quedó como Comercial porque habla de dinero y su reunión es comercial. Si es del trabajo, cambiá el tema."),
     "app.memory.title": "Memoria del proyecto",
     "app.findings.what": (
         "Un hallazgo es algo que conviene recordar del proyecto: una regla, un requisito, un dato o una pregunta "

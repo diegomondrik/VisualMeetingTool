@@ -76,9 +76,12 @@ class AR01TrabajoColgado(Carpeta):
         vieja = store.add_meeting(self.data, self.project, "Relevamiento", "2026-09-10", summary="Antes.")
         registro = self.data / self.project / "meetings" / vieja["id"] / "meeting.json"
         contenido = registro.read_bytes()
-        registro.write_bytes(contenido[:len(contenido) // 2])  # lo que deja un corte en _write_json (AR-02)
 
-        with FakeGemini([test_qa.json_answer(test_qa.verbal())]) as fake:
+        def se_corta(first, count):  # lo que deja un corte en _write_json (AR-02), con el registro ya pagado:
+            registro.write_bytes(contenido[:len(contenido) // 2])  # antes de pagar, no se empieza (WI-3.0.0-7)
+            return test_qa.json_answer(test_qa.verbal())(first, count)
+
+        with FakeGemini([se_corta]) as fake:
             runner, job, escapadas = self.correr(fake, self.pedido_qa())
             pagados = len(fake.requests)
 
