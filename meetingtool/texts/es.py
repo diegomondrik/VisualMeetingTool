@@ -269,7 +269,7 @@ TEXTS = {
     "app.project.new_meeting": "Reunión nueva",
     "app.project.no_meetings": "Todavía no hay reuniones.",
     "app.project.knowledge": "Lo que el proyecto ya sabe",
-    "app.project.knowledge_hint": "Lo que cada reunión deja y la próxima lee.",
+    "app.project.knowledge_hint": "Lo que cada reunión deja y la próxima lee. Los informes de consultoría no leen lo comercial.",
     "app.project.context": "Contexto del proyecto",
     "app.project.context_hint": "Lo que cada resumen de este proyecto lee primero. Escribí quiénes somos y quién es el cliente, qué se busca vender o hacer, y lo que hay que saber para leer bien las reuniones (por ejemplo, que nuestras demos usan datos inventados).",
     "app.project.context_save": "Guardar el contexto",
@@ -952,10 +952,20 @@ TEXTS = {
     "app.class.commercial": "Comercial",
     "app.class.consulting": "Consultoría",
     "app.class.hint": (
-        "Se completa sola según el tipo de reunión y la podés cambiar. Hoy sirve para dejar lo comercial fuera del"
-        " documento de requerimientos."),
+        "Se completa sola según el tipo de reunión y la podés cambiar. Lo que se resume de una reunión comercial lo leen "
+        "solo los informes de otras reuniones comerciales."),
     "app.class.use": (
-        "Lo que sale de una reunión comercial queda fuera del documento de requerimientos, salvo que lo pidas."),
+        "El resumen de una reunión comercial no lo leen los informes de las reuniones de consultoría. Sus hallazgos se "
+        "separan por tema: los comerciales quedan aparte y los del trabajo se usan en todo el proyecto."),
+    "app.topic.title": "Tema",
+    "app.topic.commercial": "Comercial",
+    "app.topic.work": "Del trabajo",
+    "app.topic.all": "Todos los temas",
+    "app.topic.hint": (
+        "Comercial es el trato con el cliente: precio, costo, márgenes o forma de pago. No pasa a los informes de "
+        "consultoría, ni al documento salvo que lo pidas. Del trabajo es el desarrollo y su alcance. La IA propone el "
+        "tema: revisalo."),
+    "app.topic.money": "Habla de dinero. Si es parte del trato con el cliente, cambiá el tema a Comercial.",
     "app.memory.title": "Memoria del proyecto",
     "app.findings.what": (
         "Un hallazgo es algo que conviene recordar del proyecto: una regla, un requisito, un dato o una pregunta "
@@ -1109,7 +1119,7 @@ TEXTS = {
     "app.document.see_pending": "Verlos",
     "app.document.against_one": "1 hallazgo del documento no coincide con uno que está por revisar.",
     "app.document.against": "{count} hallazgos del documento no coinciden con otros que están por revisar.",
-    "app.document.commercial": "Incluir lo que sale de reuniones comerciales",
+    "app.document.commercial": "Incluir los hallazgos de tema comercial",
     "app.document.commercial_out_one": "(1 hallazgo, que si no lo marcás queda afuera)",
     "app.document.commercial_out": "({count} hallazgos, que si no lo marcás quedan afuera)",
     "app.document.create": "Crear el documento",

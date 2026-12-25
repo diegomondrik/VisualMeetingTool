@@ -62,6 +62,13 @@ What a project remembers of its meetings is `meetingtool/memory/`
 - What is confirmed goes into the project's knowledge
   (`store.render_knowledge`), after the meetings and out of the context, whose
   figures count as said.
+- What is commercial is kept apart: `store.knowledge_for` gives the report of a
+  meeting that is not commercial the knowledge without the summaries of the
+  commercial ones and without the findings of a commercial topic
+  (`records.topic_of`). The model proposes the topic; in a commercial meeting,
+  one that speaks of money (`records.speaks_of_money`) is commercial whatever
+  the model says, and one with no topic always is. `requirements.contents`
+  leaves out the same findings.
 - `records.report_changed` notices, when a report is corrected, the findings
   whose line changed (`records.line_of`); the person says what to do.
 - `requirements.create` makes the requirements document through

@@ -19,6 +19,7 @@ from meetingtool.summary import providers
 SAID_BEFORE, SAID_AFTER = 60, 120  # seconds of the conversation shown around a finding
 CHOSEN = "state-"
 WRITTEN = "text-"
+TOPIC = "topic-"
 SEEN = "seen-"
 MOST_REVIEWED = 400
 
@@ -120,7 +121,7 @@ def _project(data_dir, data):
 
 def review(data_dir, data):
     """The whole form of a meeting's findings to review: "state-<id>",
-    "text-<id>" and "seen-<id>" of each. Returns how many are left."""
+    "text-<id>", "topic-<id>" and "seen-<id>" of each. Returns how many are left."""
     project_id = _project(data_dir, data)
     meeting_id = library.meeting_record(data_dir, project_id, data.get("meeting"))["id"]
     memory, wanted = records.read(data_dir, project_id), []
@@ -130,22 +131,25 @@ def review(data_dir, data):
         row = memory.finding(identifier)
         if row is not None and isinstance(text, str) and " ".join(text.split()) == row["text"]:
             text = None
-        if row is None or state or text is not None:
-            wanted.append((identifier, seen, state, text))
+        topic = data.get(TOPIC + identifier)
+        if row is not None and topic == records.topic_of(row):
+            topic = None
+        if row is None or state or text is not None or topic is not None:
+            wanted.append((identifier, seen, state, text, topic))
     if not wanted:
         raise MemoryFailure("memory.nothing_marked")
     return records.review(data_dir, project_id, meeting_id, wanted, company.person(data_dir))
 
 
 def change(data_dir, data):
-    """Correct a finding ("text") or change its state ("state", "why")."""
+    """Correct a finding ("text", "topic") or change its state ("state", "why")."""
     records.change(data_dir, _project(data_dir, data), data.get("finding"), data.get("seen"), company.person(data_dir),
-                   state=data.get("state"), text=data.get("text"), why=data.get("why", ""))
+                   state=data.get("state"), text=data.get("text"), topic=data.get("topic"), why=data.get("why", ""))
 
 
 def add(data_dir, data):
     return records.add(data_dir, _project(data_dir, data), data.get("kind"), data.get("state"), data.get("text"),
-                       data.get("note", ""), company.person(data_dir))
+                       data.get("note", ""), company.person(data_dir), data.get("topic", "work"))
 
 
 def settle(data_dir, data):
@@ -179,7 +183,7 @@ def create_document(data_dir, data):
 
 def filtered(memory, query):
     """The findings a search asks for: what is written ("find"), and the
-    "kind", the "state" and the "meeting" chosen. Without a state, those that
+    "kind", the "topic", the "state" and the "meeting" chosen. Without a state, those that
     are still of the project."""
     states, words = memory.states(), records.same(query.get("find", "")).split()
     state = query.get("state") if query.get("state") in (*records.STATES, "conflict", "replaced") else None
@@ -189,6 +193,7 @@ def filtered(memory, query):
                                       one["source"].get("title", ""), one["source"].get("note", ""))))
         if ((states[one["id"]] == state if state else states[one["id"]] not in records.ENDED)
                 and query.get("kind") in (None, "", one["kind"])
+                and query.get("topic") in (None, "", records.topic_of(one))
                 and query.get("meeting") in (None, "", one["source"].get("meeting"))
                 and all(word in text for word in words)):
             found.append(one)

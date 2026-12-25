@@ -24,6 +24,7 @@ COUNT_KEYS = {"confirmed": ("app.findings.confirmed_one", "app.findings.confirme
               "open": ("app.findings.open_one", "app.findings.open"),
               "pending": ("app.findings.pending_one", "app.findings.pending")}
 CLASS_KEYS = {"commercial": "app.class.commercial", "consulting": "app.class.consulting"}
+TOPIC_KEYS = {"commercial": "app.topic.commercial", "work": "app.topic.work"}
 _MARKS = {"confirmed": " ok", "conflict": " no"}
 
 
@@ -146,6 +147,19 @@ def _text_box(view, one, name="text"):
             f"aria-label=\"{view.t('app.finding.text')}\">{e(one['text'])}</textarea>")
 
 
+def _topic(view, chosen, name="topic"):
+    """What a finding is about, to be chosen."""
+    options = "".join(f"<option value=\"{value}\"{' selected' if value == chosen else ''}>{view.t(key)}</option>"
+                      for value, key in TOPIC_KEYS.items())
+    return f"<label>{view.t('app.topic.title')} <select name=\"{name}\">{options}</select></label>"
+
+
+def _money(view, one):
+    """A warning for one that speaks of money and is not kept as commercial."""
+    return (f"<p class=\"hint\">{view.t('app.topic.money')}</p>"
+            if records.topic_of(one) != records.TOPICS[0] and records.speaks_of_money(one) else "")
+
+
 # ── After a meeting: what to review ───────────────────────────────────────────
 
 def _review_form(view, meeting, memory, pending):
@@ -158,10 +172,10 @@ def _review_form(view, meeting, memory, pending):
         rows += (f"<div class=\"finding\" role=\"group\" aria-label=\"{e(one['text'])}\">{_head(view, one)}"
                  f"<p class=\"hint\">{_origin(view, one, meeting=False)}</p>"
                  f"{_quote(view, one)}{_against(view, memory, one, opened)}{_hidden(**{logic.SEEN + name: records.seen(one)})}"
-                 f"<div class=\"choices\">{choices}</div><details><summary>{view.t('app.finding.correct_text')}</summary>"
+                 f"<div class=\"choices\">{choices}</div>{_topic(view, records.topic_of(one), logic.TOPIC + name)}{_money(view, one)}<details><summary>{view.t('app.finding.correct_text')}</summary>"
                  f"{_text_box(view, one, logic.WRITTEN + name)}</details></div>")
     return (f"<section class=\"card\" id=\"findings\"><h2>{view.t('app.findings.to_review', count=len(pending))}</h2>"
-            f"<p>{view.t('app.findings.to_review_hint')}</p><form data-api=\"/api/findings/review\">{_ids(meeting)}{rows}"
+            f"<p>{view.t('app.findings.to_review_hint')}</p><p class=\"hint\">{view.t('app.topic.hint')}</p><form data-api=\"/api/findings/review\">{_ids(meeting)}{rows}"
             f"<p class=\"actions\"><button type=\"submit\">{view.t('app.findings.save')}</button>"
             "<span class=\"message\" role=\"status\"></span></p></form></section>")
 
@@ -304,7 +318,7 @@ def _finding(view, project, memory, one, state, opened, frame, conflicts):
     save = (f"<p class=\"actions\"><button type=\"submit\">{view.t('app.findings.save')}</button>"
             "<span class=\"message\" role=\"status\"></span></p></form></details>")
     actions += (f"<details class=\"do\"><summary class=\"button secondary\">{view.t('app.finding.correct')}</summary>"
-                f"<form data-api=\"/api/finding\">{ids}{_text_box(view, one)}{save}")
+                f"<form data-api=\"/api/finding\">{ids}{_text_box(view, one)}{_topic(view, records.topic_of(one))}{save}")
     if memory.decided_by(one["id"]) is None:
         now = one["state"]
         options = "".join(f"<option value=\"{value}\"{' selected' if value == now else ''}>{view.t(STATE_KEYS[value])}</option>"
@@ -315,7 +329,8 @@ def _finding(view, project, memory, one, state, opened, frame, conflicts):
                     f"</label>{save}")
     else:
         actions += f"<a class=\"button secondary\" href=\"{address(project, 'conflicts')}\">{view.t('app.finding.see_conflict')}</a>"
-    return (f"<div class=\"finding\" id=\"f-{one['id']}\">{_head(view, one, state)}<p class=\"hint\">{_origin(view, one)}</p>"
+    topic = f" · <b>{view.t('app.topic.commercial')}</b>" if records.topic_of(one) == records.TOPICS[0] else ""
+    return (f"<div class=\"finding\" id=\"f-{one['id']}\">{_head(view, one, state)}<p class=\"hint\">{_origin(view, one)}{topic}</p>"
             f"<details{' open' if opened else ''}><summary>{view.t('app.finding.origin')}</summary>{_quote(view, one)}"
             f"{_against(view, memory, one, conflicts)}{_history(view, memory, one)}<div class=\"actions\">{actions}</div></details></div>")
 
@@ -337,11 +352,13 @@ def findings_page(view, project, meetings, memory, query, frames):
     for one in memory.findings:
         if one["source"]["type"] == "meeting":
             named.setdefault(one["source"]["meeting"], f"{one['source']['title']} ({view.day(one['source']['date'])})")
-    chosen = {name: query.get(name, "") for name in ("find", "kind", "state", "meeting")}
+    chosen = {name: query.get(name, "") for name in ("find", "kind", "topic", "state", "meeting")}
     filters = (f"<form method=\"get\" class=\"filters\"><input name=\"find\" value=\"{e(chosen['find'])}\" maxlength=\"200\" "
                f"placeholder=\"{view.t('app.findings.find')}\" aria-label=\"{view.t('app.findings.find')}\">"
                + _select(view, "kind", "app.finding.kind", "app.findings.all_kinds",
                          [(name, view.say(key)) for name, key in KIND_KEYS.items()], chosen["kind"])
+               + _select(view, "topic", "app.topic.title", "app.topic.all",
+                         [(name, view.say(key)) for name, key in TOPIC_KEYS.items()], chosen["topic"])
                + _select(view, "state", "app.finding.state", "app.findings.all_states",
                          [(name, view.say(key)) for name, key in STATE_KEYS.items()], chosen["state"])
                + _select(view, "meeting", "app.col.meeting", "app.findings.all_meetings", list(named.items()), chosen["meeting"])
@@ -357,7 +374,7 @@ def findings_page(view, project, meetings, memory, query, frames):
     added = "".join(f"<option value=\"{name}\">{view.t(STATE_KEYS[name])}</option>" for name in ("confirmed", "proposed"))
     add = (f"<details class=\"do\"><summary class=\"button secondary\">{view.t('app.findings.add')}</summary>"
            f"<form class=\"card\" data-api=\"/api/finding/add\">{_hidden(project=project['id'])}"
-           f"<label>{view.t('app.finding.kind')} <select name=\"kind\" id=\"add-kind\">{kinds}</select></label>"
+           f"<label>{view.t('app.finding.kind')} <select name=\"kind\" id=\"add-kind\">{kinds}</select></label>{_topic(view, 'work')}"
            f"<label>{view.t('app.finding.text')}<textarea name=\"text\" rows=\"2\" maxlength=\"{records.TEXT_CHARS}\" required>"
            f"</textarea></label><label class=\"add-state\">{view.t('app.finding.state')} <select name=\"state\">{added}</select></label>"
            f"<label>{view.t('app.finding.note')} <input name=\"note\" maxlength=\"{records.SOURCE_CHARS}\"></label>"

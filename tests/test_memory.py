@@ -35,13 +35,13 @@ REPORT = """## Reglas
 ## Próximos pasos
 
 Nada."""
-RULE = {"kind": "rule", "text": "Las facturas de más de USD 15.000 necesitan aprobación de Finanzas.",
+RULE = {"kind": "rule", "topic": "work", "text": "Las facturas de más de USD 15.000 necesitan aprobación de Finanzas.",
         "quote": "Arriba de quince mil lo tiene que aprobar Finanzas.", "minute": "0:08:15", "reply": "",
         "reply_minute": "", "frame": "frame_001_t00-08-15.jpg", "contradicts": []}
-WEEKLY = {"kind": "requirement", "text": "Un reporte semanal con las facturas rechazadas.",
+WEEKLY = {"kind": "requirement", "topic": "work", "text": "Un reporte semanal con las facturas rechazadas.",
           "quote": "Necesitamos ver todas las semanas qué se rechazó", "minute": "0:19:40", "reply": "Sí, eso va.",
           "reply_minute": "0:19:52", "frame": "", "contradicts": []}
-PHONE = {"kind": "requirement", "text": "Aprobar facturas desde el teléfono.",
+PHONE = {"kind": "requirement", "topic": "work", "text": "Aprobar facturas desde el teléfono.",
          "quote": "¿Y si se pudiera aprobar desde el teléfono?", "minute": "0:26:05", "reply": "", "reply_minute": "",
          "frame": "", "contradicts": []}
 AGAINST = {"known": "K1", "question": "¿Desde qué importe aprueba Finanzas?", "here": "USD 15.000", "there": "USD 10.000"}
@@ -462,6 +462,90 @@ class RecordsTest(Kept):
             self.assertEqual(records.class_of(record), wanted)
 
 
+class TopicTest(Kept):
+    """What is of the deal with the client is kept apart from what is of the work."""
+    PRICE = RULE | {"text": "El descuento máximo es de 15.000.", "topic": "commercial"}
+
+    def sale(self, **more):
+        return store.add_meeting(self.data, self.project, "Negociación Acme", "2026-11-03", "negotiation",
+                                 summary="El margen es del 40 %.", key_points=["Pagan a 90 días."], **more)
+
+    def reads(self, meeting_type="requirements", meeting_class=""):
+        return store.knowledge_for(self.data, self.project, meeting_type, meeting_class)
+
+    def test_a_consulting_report_reads_nothing_commercial(self):
+        store.set_context(self.data, self.project, "Contexto del proyecto.")
+        store.add_meeting(self.data, self.project, "Relevamiento 9", "2026-11-20", "requirements", summary="Hay 3 depósitos.")
+        for identifier in self.add(self.sale(), self.PRICE, WEEKLY):
+            self.say(identifier, "confirmed")
+        said = self.reads()
+        for kept in ("Contexto del proyecto.", "Hay 3 depósitos.", WEEKLY["text"] + " (Ana, 2026-11-03)"):
+            self.assertIn(kept, said)
+        for private in ("40 %", "90 días", "descuento", "Negociación", "Acme"):
+            self.assertNotIn(private, said)
+        self.assertEqual(writer.project_context(said), writer.project_context(self.reads("presale")))
+        for everything in (self.reads("presale"), self.reads("requirements", "commercial")):
+            for one in ("40 %", "90 días", "descuento", "Negociación Acme", WEEKLY["text"]):
+                self.assertIn(one, everything)
+        self.assertNotIn("40 %", self.reads("presale", "consulting"))
+        self.assertNotIn("40 %", self.reads(None))
+
+    def test_the_class_the_person_says_counts_at_once(self):
+        sale = self.sale()
+        store.change_meeting(self.data, self.project, sale["id"], meeting_class="consulting")
+        self.assertIn("40 %", self.reads())
+        store.change_meeting(self.data, self.project, sale["id"], meeting_class="commercial")
+        self.assertNotIn("40 %", self.reads())
+
+    def test_the_reason_of_a_contradiction_with_something_commercial_is_not_read(self):
+        ten, fifteen, conflict = self.against()
+        self.settle(conflict, "both", "Una lleva descuento")
+        self.assertIn("Una lleva descuento", self.reads())
+        self.say(fifteen, topic="commercial")
+        self.assertNotIn("Una lleva descuento", self.reads())
+        self.assertIn(KNOWN["text"], self.reads())
+
+    def test_the_model_says_the_topic_and_a_doubt_is_commercial(self):
+        self.assertEqual(check(RULE).findings[0]["topic"], "work")
+        for unsure in ("commercial", "", "x", None, 3, ["work"]):
+            self.assertEqual(check(RULE | {"topic": unsure}).findings[0]["topic"], "commercial")
+        self.assertEqual(check({key: value for key, value in RULE.items() if key != "topic"}).findings[0]["topic"], "commercial")
+
+    def test_in_a_commercial_meeting_what_speaks_of_money_is_commercial(self):
+        rule, weekly = self.add(self.sale(), RULE, WEEKLY)  # the model said "work" of both
+        self.assertEqual([records.topic_of(self.read().finding(one)) for one in (rule, weekly)], ["commercial", "work"])
+        (rule,) = self.add(self.first, RULE)
+        self.assertEqual(records.topic_of(self.read().finding(rule)), "work")
+
+    def test_the_words_of_money(self):
+        for said in ("El precio", "los costos", "MÁRGENES", "margen", "Se paga a 30 días", "forma de pago", "a 10 €", "$500",
+                     "la cotización", "a 15% discount", "payment terms", "our fees", "tres cuotas", "US$ 5"):
+            self.assertTrue(records.speaks_of_money({"text": said}), said)
+        for said in ("Un reporte semanal", "la página", "el paquete", "costumbre", "Europa", "a marginal case", "pagination"):
+            self.assertFalse(records.speaks_of_money({"text": said}), said)
+        self.assertTrue(records.speaks_of_money({"text": "x", "quote": "", "reply": {"quote": "eso cuesta y se paga"}}))
+
+    def test_the_person_changes_it_and_an_old_page_does_not(self):
+        (rule,) = self.add(self.first, RULE)
+        before = self.mark(rule)
+        self.say(rule, topic="commercial")
+        row = self.read().finding(rule)
+        self.assertEqual((row["topic"], row["history"][-1]["did"], row["history"][-1]["by"]), ("commercial", "topic", "Marta"))
+        with self.assertRaises(MemoryFailure):
+            records.change(self.data, self.project, rule, before, "", state="confirmed")
+        for wrong in ("x", "", 3, ["work"]):
+            with self.assertRaises(MemoryFailure):
+                self.say(rule, topic=wrong)
+
+    def test_a_topic_that_is_not_one_cannot_be_read(self):
+        self.add(self.first, RULE)
+        good = json.loads(self.path().read_text(encoding="utf-8"))
+        good["findings"][0]["topic"] = "x"
+        self.path().write_text(json.dumps(good), encoding="utf-8")
+        with self.assertRaises(MemoryFailure):
+            self.read()
+
+
 class LineTest(unittest.TestCase):
     """Which line of the report a finding comes from."""
 
@@ -552,7 +636,7 @@ class DocumentTest(Kept):
         return [one.text for one in docx.Document(str(path)).paragraphs if one.text.strip()]
 
     def contents(self, **more):
-        return requirements.contents(self.read(), store.list_meetings(self.data, self.project), **more)
+        return requirements.contents(self.read(), **more)
 
     def test_it_says_what_is_confirmed_disputed_proposed_and_asked(self):
         self.against()
@@ -599,23 +683,25 @@ class DocumentTest(Kept):
             requirements.create(self.data, self.project)
         self.assertEqual(self.contents(commercial=True).count, 1)
         self.assertIn(RULE["text"], "\n".join(self.paragraphs(requirements.create(self.data, self.project, True))))
-        store.change_meeting(self.data, self.project, sale["id"], meeting_class="consulting")
-        self.assertEqual(self.contents().count, 1)
+        self.say(rule, topic="work")
+        self.assertEqual((self.contents().count, self.contents().commercial), (1, 0))
 
     def test_a_datum_of_a_commercial_meeting_is_not_told(self):
         self.against()
         with records.changing(self.data, self.project) as memory:  # whatever the question says
             memory.conflicts[0]["question"] = "¿Son 15.000, como dijo Luis?"
-        store.change_meeting(self.data, self.project, self.other["id"], meeting_class="commercial")
+        self.say(self.read().findings[1]["id"], topic="commercial")
         said = "\n".join(self.paragraphs(requirements.create(self.data, self.project)))
         self.assertIn("Hay otro dato", said)
         for private in ("15.000", "Luis", "Relevamiento 3"):
             self.assertNotIn(private, said)
 
-    def test_what_comes_from_a_meeting_that_is_not_there_stays_out(self):
+    def test_what_does_not_say_its_topic_stays_out(self):
         (rule,) = self.add(self.first, RULE)
         self.say(rule, "confirmed")
-        self.assertEqual(requirements.contents(self.read(), []).count, 0)
+        with records.changing(self.data, self.project) as memory:
+            del memory.findings[0]["topic"]
+        self.assertEqual((self.contents().count, self.contents().commercial), (0, 1))
 
     def test_a_contradiction_with_something_not_reviewed_is_said_in_the_page(self):
         self.against(state=None)
@@ -644,10 +730,10 @@ class DocumentTest(Kept):
 
 # ── From the application ──────────────────────────────────────────────────────
 
-COST = {"kind": "fact", "text": "El total de la columna está por encima de lo esperado.",
+COST = {"kind": "fact", "topic": "work", "text": "El total de la columna está por encima de lo esperado.",
         "quote": "Fijate el total de la columna, que está por encima", "minute": "0:01:22", "reply": "", "reply_minute": "",
         "frame": "", "contradicts": []}
-DETAIL = {"kind": "requirement", "text": "Juan manda el detalle el viernes.", "quote": "Juan manda el detalle el viernes",
+DETAIL = {"kind": "requirement", "topic": "work", "text": "Juan manda el detalle el viernes.", "quote": "Juan manda el detalle el viernes",
           "minute": "1:02:03", "reply": "", "reply_minute": "", "frame": "", "contradicts": []}
 
 
@@ -844,6 +930,36 @@ class RememberingTest(Remembering):
                                             text=wrong, kind=wrong, outcome=wrong, meeting_class=wrong, choice=wrong),
                                             {"X-MeetingTool": "1", "Content-Type": "application/json"})
                 self.assertIn(status, (200,) if path == "/api/requirements" else (400,), (path, wrong))
+
+    def test_the_topic_from_the_pages(self):
+        self.made()
+        cost, detail = (one["id"] for one in self.held().findings)
+        page = self.page(f"{self.base}/findings")
+        self.assertIn(f'name="topic-{cost}"', page)
+        self.assertNotIn("Habla de dinero", page)
+        same = {f"seen-{one}": self.mark(one) for one in (cost, detail)} | {f"topic-{one}": "work" for one in (cost, detail)}
+        self.assertIn("no marcaste", self.api("/api/findings/review", self.ids(**same), expect=400)["error"])
+        self.api("/api/findings/review", self.ids(**same | {f"topic-{cost}": "x"}), expect=400)
+        self.api("/api/findings/review", self.ids(**same | {f"topic-{cost}": "commercial"}))
+        self.assertEqual([one["topic"] for one in self.held().findings], ["commercial", "work"])
+        page = self.page(f"/p/{self.project}/findings?topic=commercial")
+        self.assertTrue(COST["text"] in page and DETAIL["text"] not in page)
+        self.api("/api/finding", self.of(finding=cost, seen=self.mark(cost), text="El precio es otro.", topic="work"))
+        self.assertEqual((self.held().findings[0]["topic"], self.held().findings[0]["text"]), ("work", "El precio es otro."))
+        self.assertIn("Habla de dinero", self.page(f"{self.base}/findings"))
+        self.api("/api/finding/add", self.of(kind="fact", state="confirmed", text="Pagan a 90 días.", topic="commercial"))
+        self.assertEqual(self.held().findings[-1]["topic"], "commercial")
+        self.assertIn("(1 hallazgo, que si no lo marcás queda afuera)", self.page(f"/p/{self.project}/document"))
+
+    def test_the_request_of_a_consulting_meeting_has_nothing_commercial(self):
+        store.add_meeting(self.data, self.project, "Negociación", "2026-11-03", "negotiation", summary="El margen es del 40 %.")
+        self.made(meeting_class="consulting")
+        self.assertNotIn("40 %", json.dumps(self.fake.requests[0], ensure_ascii=False, default=str))
+
+    def test_the_request_of_a_commercial_meeting_reads_it(self):
+        store.add_meeting(self.data, self.project, "Negociación", "2026-11-03", "negotiation", summary="El margen es del 40 %.")
+        self.made(meeting_class="commercial")
+        self.assertIn("40 %", json.dumps(self.fake.requests[0], ensure_ascii=False, default=str))
 
     def test_the_meeting_at_the_minute(self):
         self.made()

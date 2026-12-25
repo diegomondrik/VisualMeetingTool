@@ -416,7 +416,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == "conflicts":
             return self._html(memory_pages.conflicts_page(view, project, listed, held))
         if what == "document":
-            return self._html(memory_pages.document_page(view, project, listed, held, requirements.contents(held, listed)))
+            return self._html(memory_pages.document_page(view, project, listed, held, requirements.contents(held)))
         folders = {record["id"]: library.meeting_folder(data_dir, project_id, record) for record in listed}
         frames = {}
         for one in held.findings:

@@ -992,7 +992,8 @@ class Runner:
                         request["model"], transcript, read, request["language"], notes, title=request["title"],
                         date=request["date"], meeting_type=request["meeting_type"], notes_author=request["notes_by"],
                         conversation_only=conversation_only,
-                        knowledge=store.knowledge_context(self.data_dir, request["project"]))
+                        knowledge=store.knowledge_for(self.data_dir, request["project"], request["meeting_type"],
+                                                      request.get("meeting_class")))
                 except (texts.Failure, OSError):
                     return float("inf")  # the summary will say what is wrong; nothing more is spent before
 
@@ -1032,7 +1033,7 @@ class Runner:
             written = self._paid_stage(job, request["format"], asked, lambda channel: write(
                 work, transcript, write_key(channel), data_dir=self.data_dir, project=request["project"],
                 title=request["title"], date=request["date"], meeting_type=request["meeting_type"],
-                language=request["language"], max_cost_usd=request["max_cost"], retry_delays=self.retry_delays,
+                meeting_class=request.get("meeting_class"), language=request["language"], max_cost_usd=request["max_cost"], retry_delays=self.retry_delays,
                 sleep=self.sleep, counters=job.counters, add_meeting=record_later, channel=channel, **chosen,
                 **({"notes": notes, "notes_author": request["notes_by"]} if notes is not None else {})))
             report = self._stage(job, "report", lambda: document.build_report(

@@ -24,4 +24,4 @@ evaluations:
     control: tests.test_memory.DocumentTest.
   - criterion: AC05
     method: deterministic
-    control: tests.test_memory.ReportChangedTest, RememberingTest and ImagesTest, and the tests check of the pull request.
+    control: tests.test_memory.TopicTest, ReportChangedTest, RememberingTest and ImagesTest, and the tests check of the pull request.

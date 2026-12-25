@@ -1020,7 +1020,8 @@ def _write(path, text):
 def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
                    meeting_type=None, language=None, recording=None, endpoint=gemini.ENDPOINT, model=gemini.MODEL,
                    max_cost_usd=writer.MAX_COST_USD, retry_delays=gemini.RETRY_DELAYS, sleep=time.sleep,
-                   counters=None, add_meeting=None, channel=None, conversation_only=False, frames_channel=None):
+                   counters=None, add_meeting=None, channel=None, conversation_only=False, frames_channel=None,
+                   meeting_class=""):
     """Write the register as summary.md in frames_dir (with qa.json, and the
     reading of the frames it read), only once every request succeeded.
     `counters`, `add_meeting` and `channel` are as for writer.write_summary.
@@ -1063,7 +1064,7 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
             raise QAError("summary.needs_title_and_date")
         data_dir = Path(data_dir) if data_dir else store.default_data_dir()
         try:
-            knowledge = store.knowledge_context(data_dir, project)
+            knowledge = store.knowledge_for(data_dir, project, meeting_type, meeting_class)
         except (store.ProjectError, OSError) as error:
             raise QAError("summary.project", project=project, error=texts.outside(error)) from error
     language = language or writer.detect_language(" ".join(said for _, _, said in turns))

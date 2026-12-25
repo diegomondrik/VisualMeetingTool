@@ -307,14 +307,18 @@ def read_meeting(data_dir, project_id, meeting_id):
     return record if record["id"] == meeting_id else None
 
 
-def render_knowledge(project, meetings, confirmed=()):
+def render_knowledge(project, meetings, confirmed=(), apart=()):
     """The knowledge text for a project and its meetings, in date order, and
-    what a person `confirmed` of its findings, a line each."""
+    what a person `confirmed` of its findings, a line each. Of the meetings
+    named in `apart` it says only that there was one."""
     lines = [f"# Knowledge: {project['name']}", "", f"Client: {project.get('client') or '(not set)'}", "",
              "## Context", "", project.get("context") or "(none)", "", "## Meetings", ""]
     if not meetings:
         lines += ["(no meetings yet)", ""]
     for meeting in meetings:
+        if meeting["id"] in apart:
+            lines += [f"### {meeting['date']}: a commercial meeting", "", "(what it said is kept apart)", ""]
+            continue
         heading = f"### {meeting['date']}: {meeting['title']}"
         if meeting.get("meeting_type"):
             heading += f" ({meeting['meeting_type']})"
@@ -326,11 +330,14 @@ def render_knowledge(project, meetings, confirmed=()):
     return "\n".join(lines)
 
 
-def _rendered(data_dir, project_id):
+def _rendered(data_dir, project_id, only_work=False):
     from meetingtool.memory import records  # which imports this module
 
-    return render_knowledge(_read_record(_project_dir(data_dir, project_id) / "project.json", ("name",)),
-                            list_meetings(data_dir, project_id), records.confirmed_lines(data_dir, project_id))
+    meetings = list_meetings(data_dir, project_id)
+    return render_knowledge(
+        _read_record(_project_dir(data_dir, project_id) / "project.json", ("name",)), meetings,
+        records.confirmed_lines(data_dir, project_id, meetings if only_work else None),
+        {one["id"] for one in meetings if only_work and records.class_of(one) == records.CLASSES[0]})
 
 
 def rebuild_knowledge(data_dir, project_id):
@@ -342,10 +349,20 @@ def rebuild_knowledge(data_dir, project_id):
     return text
 
 
+def knowledge_for(data_dir, project_id, meeting_type="", meeting_class=""):
+    """The knowledge the report of a meeting reads. A commercial meeting's
+    reads everything; any other one's, nothing of the commercial meetings but
+    the findings that are of the work (WI-3.0.0-7): it may go to the client."""
+    from meetingtool.memory import records  # which imports this module
+
+    if records.class_of({"meeting_type": meeting_type, "meeting_class": meeting_class}) == records.CLASSES[0]:
+        return knowledge_context(data_dir, project_id)
+    return _rendered(data_dir, project_id, only_work=True)
+
+
 def knowledge_context(data_dir, project_id):
-    """The accumulated knowledge the next meeting summary reads: knowledge.md,
-    or, if a creation cut short left none, the same text made from the
-    records (WI20)."""
+    """All the accumulated knowledge: knowledge.md, or, if a creation cut
+    short left none, the same text made from the records (WI20)."""
     folder = _project_dir(data_dir, project_id)
     try:
         with open(folder / "knowledge.md", encoding="utf-8") as handle:

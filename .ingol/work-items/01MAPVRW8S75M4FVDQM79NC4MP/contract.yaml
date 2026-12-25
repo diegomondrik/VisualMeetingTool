@@ -30,6 +30,7 @@ affected_surfaces:
   - "meetingtool/projects/store.py"
   - "meetingtool/report/document.py"
   - "meetingtool/summary/qa.py"
+  - "meetingtool/summary/writer.py"
   - "meetingtool/texts/en.py"
   - "meetingtool/texts/es.py"
   - "tests/test_app.py"
@@ -61,11 +62,16 @@ acceptance:
       The requirements document is made with no AI and separates what is
       confirmed, what is still to settle, what was only proposed and the
       questions without an answer, each with its source. What was not reviewed
-      stays out, and so does what comes from commercial meetings unless asked
+      stays out, and so do the findings of a commercial topic unless asked
       for; the page says how much. The documents before are not touched.
   - id: AC05
     description: >
-      The next summary of the project reads what is confirmed. When a report
+      The next summary of the project reads what is confirmed. The owner asked
+      on 2026-12-25 that what is commercial be kept apart («hacé la corrección
+      en el trabajo 7»): each finding is commercial (the deal with the client:
+      price, cost, margins, payment) or of the work, a person may change it,
+      and the report of a meeting that is not commercial reads neither the
+      commercial findings nor the summaries of commercial meetings. When a report
       is corrected, the page names the findings that came from that line and
       the person decides. Deleting images leaves the findings whole. The
       project's tests pass on the pull request.

@@ -25,12 +25,12 @@ _BUILDING = "building-"
 class Contents:
     """What the document would say today."""
     confirmed: list
-    conflicts: list  # [(contradiction, [(value, finding or None if it is of a commercial meeting)])]
+    conflicts: list  # [(contradiction, [(value, finding or None if it is commercial)])]
     proposed: list
     questions: list
     pending: int  # not reviewed, so not in it
     against: int  # contradictions between something of the document and something not reviewed
-    commercial: int  # reviewed, and left out for being of a commercial meeting
+    commercial: int  # reviewed, and left out for being of a commercial topic
     notes: dict  # {finding: [what the person wrote when two data hold, in different cases]}
 
     @property
@@ -39,15 +39,12 @@ class Contents:
         return len(self.confirmed) + len(self.proposed) + len(self.questions) + len(shown)
 
 
-def contents(memory, meetings, commercial=False):
-    """`meetings` are the project's records; `commercial`, whether what comes
-    from commercial meetings is included."""
-    classes = {record["id"]: records.class_of(record) for record in meetings}
+def contents(memory, commercial=False):
+    """`commercial` is whether the findings of a commercial topic are included."""
     states = memory.states()
 
-    def kept(one):  # one of a meeting that is not there any more may have been commercial
-        meeting = one["source"].get("meeting")
-        return commercial or meeting is None or classes.get(meeting, records.CLASSES[0]) != records.CLASSES[0]
+    def kept(one):
+        return commercial or records.topic_of(one) != records.TOPICS[0]
 
     def of(state):
         found = [one for one in memory.findings if states[one["id"]] == state and kept(one)]
@@ -126,7 +123,7 @@ def create(data_dir, project_id, commercial=False):
 
     with records.changing(data_dir, project_id) as memory:
         project = store._read_record(store._project_dir(data_dir, project_id) / "project.json", ("id", "name"))
-        found = contents(memory, store.list_meetings(data_dir, project_id), commercial)
+        found = contents(memory, commercial)
         if not found.count:
             raise MemoryFailure("memory.document.empty")
         language = writer.detect_language(" ".join(one["text"] for one in memory.findings))

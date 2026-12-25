@@ -267,7 +267,7 @@ TEXTS = {
     "app.project.new_meeting": "New meeting",
     "app.project.no_meetings": "There are no meetings yet.",
     "app.project.knowledge": "What the project already knows",
-    "app.project.knowledge_hint": "What each meeting leaves and the next one reads.",
+    "app.project.knowledge_hint": "What each meeting leaves and the next one reads. The reports of consulting meetings do not read what is commercial.",
     "app.project.context": "Project context",
     "app.project.context_hint": "What every summary of this project reads first. Write who we are and who the client is, what we want to sell or do, and what must be known to read the meetings right (for example, that our demos use made-up data).",
     "app.project.context_save": "Save the context",
@@ -951,10 +951,20 @@ TEXTS = {
     "app.class.commercial": "Commercial",
     "app.class.consulting": "Consulting",
     "app.class.hint": (
-        "It is filled in from the type of meeting, and you can change it. Today it serves to leave what is "
-        "commercial out of the requirements document."),
+        "It is filled in from the type of meeting, and you can change it. The summary of a commercial meeting is read "
+        "only by the reports of other commercial meetings."),
     "app.class.use": (
-        "What comes from a commercial meeting stays out of the requirements document, unless you ask for it."),
+        "The summary of a commercial meeting is not read by the reports of consulting meetings. Its findings are "
+        "separated by topic: the commercial ones are kept apart, and those of the work are used in the whole project."),
+    "app.topic.title": "Topic",
+    "app.topic.commercial": "Commercial",
+    "app.topic.work": "Of the work",
+    "app.topic.all": "Every topic",
+    "app.topic.hint": (
+        "Commercial is the deal with the client: price, cost, margins or how it is paid. It does not go into the "
+        "reports of consulting meetings, nor into the document unless you ask for it. Of the work is what is built and "
+        "its scope. The AI proposes the topic: check it."),
+    "app.topic.money": "It speaks of money. If it is part of the deal with the client, change the topic to Commercial.",
     "app.memory.title": "Project memory",
     "app.findings.what": (
         "A finding is something worth remembering of the project: a rule, a requirement, a fact or a question "
@@ -1109,7 +1119,7 @@ TEXTS = {
     "app.document.see_pending": "See them",
     "app.document.against_one": "1 finding of the document does not match one that is still to be reviewed.",
     "app.document.against": "{count} findings of the document do not match others that are still to be reviewed.",
-    "app.document.commercial": "Include what comes from commercial meetings",
+    "app.document.commercial": "Include the findings of a commercial topic",
     "app.document.commercial_out_one": "(1 finding, which stays out unless you tick this)",
     "app.document.commercial_out": "({count} findings, which stay out unless you tick this)",
     "app.document.create": "Create the document",

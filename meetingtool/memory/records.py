@@ -39,6 +39,13 @@ ENDED = ("answered", "discarded", "replaced")  # no longer of the project; shown
 OUTCOMES = ("open", "one", "both", "not")
 CLASSES = ("commercial", "consulting")
 COMMERCIAL_TYPES = ("presale", "negotiation")
+# What a finding is about: the deal between the two companies, or the work itself.
+TOPICS = ("commercial", "work")
+_MONEY = re.compile(
+    r"\b(?:precios?|cost(?:o|os|e|es|s)?|m[aá]rgen(?:es)?|margins?|descuentos?|discounts?|honorarios?|tarifas?|fees?"
+    r"|presupuestos?|budgets?|cotizaci(?:[oó]n|ones)|quotations?|pric(?:e|es|ed|ing)|pag(?:o|os|a|an|ar|ue|uen|amos)"
+    r"|pay(?:s|ments?|ing)?|paid|anticipos?|cuotas?|instal?lments?|financiaci[oó]n|rentabilidad|comisi(?:[oó]n|ones)"
+    r"|commissions?|bonificaci(?:[oó]n|ones)|d[oó]lares|dollars|pesos|euros?|usd|ars|eur)\b|[$€£]", re.IGNORECASE)
 TEXT_CHARS = 500
 WHY_CHARS = 500
 SOURCE_CHARS = 200
@@ -92,10 +99,12 @@ class Memory:
                  and identifier in [side["finding"] for side in one["sides"]]]
         return next((one for one in found if one["winner"] != identifier), found[0] if found else None)
 
-    def reasons(self, identifier):
-        """What the person wrote of the contradictions of a finding where both hold, in different cases."""
+    def reasons(self, identifier, only_work=False):
+        """What the person wrote of the contradictions of a finding where both
+        hold, in different cases; with `only_work`, not of one with a commercial finding."""
         return [one["why"] for one in self.conflicts if one["state"] == "both" and one["why"]
-                and identifier in [side["finding"] for side in one["sides"]]]
+                and identifier in [side["finding"] for side in one["sides"]]
+                and not (only_work and any(topic_of(self.finding(side["finding"])) == TOPICS[0] for side in one["sides"]))]
 
     def seen(self, conflict):
         """What a page showed of a contradiction and of both its findings (seen())."""
@@ -131,7 +140,8 @@ class Memory:
 def seen(*rows):
     """A mark of what a page showed of some findings or contradictions: a
     change asked for with another one was made on something that is not there."""
-    shown = [[row["id"], row["state"], row.get("text"), row.get("changed"), len(row["history"])] for row in rows]
+    shown = [[row["id"], row["state"], row.get("text"), row.get("topic"), row.get("changed"), len(row["history"])]
+             for row in rows]
     return hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:16]
 
 
@@ -151,7 +161,7 @@ def _whole_finding(row):
         and (row["reply"] is None or _texts(row["reply"], "speaker", "quote") and type(row["reply"]["second"]) is int))
     changed = row.get("changed")
     return (_texts(row, "id", "text", "utc") and _ID.fullmatch(row["id"]) and row["kind"] in KINDS and row["state"] in STATES
-            and isinstance(source["type"], str) and isinstance(source.get("note", ""), str) and said
+            and row.get("topic", TOPICS[0]) in TOPICS and isinstance(source["type"], str) and isinstance(source.get("note", ""), str) and said
             and all(isinstance(one, str) for one in row.get("unquoted", []))
             and (changed is None or _texts(changed, "now")) and _history(row))
 
@@ -208,19 +218,23 @@ def changing(data_dir, project_id):
         store.rebuild_knowledge(data_dir, project_id)
 
 
-def confirmed_lines(data_dir, project_id):
+def confirmed_lines(data_dir, project_id, work_of=None):
     """What the person confirmed, a line each, for the project's knowledge;
-    [] if it cannot be read: a damaged memory does not stop a meeting."""
+    [] if it cannot be read: a damaged memory does not stop a meeting. With
+    `work_of`, the project's meetings, only what is of the work, with no title
+    of a commercial meeting: what a consulting meeting's report may read."""
     try:
         memory = read(data_dir, project_id)
     except MemoryFailure:
         return []
     states, lines, size = memory.states(), [], 0
+    named = None if work_of is None else {record["id"] for record in work_of if class_of(record) != CLASSES[0]}
     for one in reversed(memory.findings):
-        if states[one["id"]] == "confirmed":
+        if states[one["id"]] == "confirmed" and (named is None or topic_of(one) != TOPICS[0]):
             source = one["source"]
-            where = ", ".join(part for part in (one.get("speaker"), source.get("title"), source.get("date")) if part)
-            apart = "; ".join(memory.reasons(one["id"]))  # two that hold in different cases: which is each
+            title = source.get("title") if named is None or source.get("meeting") in named else ""
+            where = ", ".join(part for part in (one.get("speaker"), title, source.get("date")) if part)
+            apart = "; ".join(memory.reasons(one["id"], only_work=named is not None))  # two that hold in different cases: which is each
             lines.append(f"{one['text']}{f' ({where})' if where else ''}{f' [{apart}]' if apart else ''}")
             size += len(lines[-1])
             if size > KNOWN_CHARS:  # the newest ones; every summary of the project reads this
@@ -276,6 +290,8 @@ def add_search(data_dir, project_id, meeting, found, *, label, cost_usd, unknown
                 record = {"id": secrets.token_hex(8), "utc": utc, "state": "pending", "history": [], "by": label,
                           "source": {"type": "meeting", "meeting": meeting["id"], "title": meeting["title"],
                                      "date": meeting["date"]}} | item
+                if class_of(meeting) == CLASSES[0] and speaks_of_money(record):
+                    record["topic"] = TOPICS[0]  # the model may be wrong: here it is the person who takes it out
                 named[id(item)] = record["id"]
                 memory.findings.append(record)
             for item, known, question, here, there in found.conflicts:
@@ -309,7 +325,10 @@ def _found(row):
     return row
 
 
-def _put(memory, row, by, *, state=None, text=None, why=""):
+def _put(memory, row, by, *, state=None, text=None, topic=None, why=""):
+    if topic is not None and topic != topic_of(row):
+        row["topic"] = topic
+        _note(row, by, "topic", topic)
     if text is not None and text != row["text"]:
         row.setdefault("first_text", row["text"])
         row["text"] = text
@@ -324,32 +343,35 @@ def _put(memory, row, by, *, state=None, text=None, why=""):
 
 def review(data_dir, project_id, meeting_id, asked, by):
     """What the person decided of a meeting's findings, all or none:
-    [(id, shown (seen()), state or None, text or None)]. Returns how many are left."""
+    [(id, shown (seen()), state or None, text or None, and its topic if it is
+    said)]. Returns how many are left."""
     with changing(data_dir, project_id) as memory:
-        for identifier, shown, state, text in asked:
+        for identifier, shown, state, text, *topic in asked:
             row = _found(memory.finding(identifier))
             if row["source"].get("meeting") != meeting_id:
                 raise MemoryFailure("memory.gone")
             _seen(shown, seen(row))
             _put(memory, row, by, state=_wanted(state, CHOICES[row["kind"]]) if state else None,
-                 text=_text(text) if text is not None else None)
+                 text=_text(text) if text is not None else None,
+                 topic=_wanted(topic[0], TOPICS) if topic and topic[0] is not None else None)
         return len(memory.pending(meeting_id))
 
 
-def change(data_dir, project_id, identifier, shown, by, *, state=None, text=None, why=""):
-    """Correct a finding, or change its state."""
+def change(data_dir, project_id, identifier, shown, by, *, state=None, text=None, topic=None, why=""):
+    """Correct a finding, or change its state or its topic."""
     with changing(data_dir, project_id) as memory:
         row = _found(memory.finding(identifier))
         _seen(shown, seen(row))
         _put(memory, row, by, state=_wanted(state, CHOICES[row["kind"]]) if state is not None else None,
-             text=_text(text) if text is not None else None, why=one_line(why, WHY_CHARS))
+             text=_text(text) if text is not None else None, topic=_wanted(topic, TOPICS) if topic is not None else None,
+             why=one_line(why, WHY_CHARS))
 
 
-def add(data_dir, project_id, kind, state, text, note, by):
+def add(data_dir, project_id, kind, state, text, note, by, topic="work"):
     """A finding the person writes. Returns its identifier."""
     kind = _wanted(kind, KINDS)
     state = "open" if kind == "question" else state  # nobody confirms a question
-    row = {"id": secrets.token_hex(8), "utc": store._now_utc(), "kind": kind, "text": _text(text),
+    row = {"id": secrets.token_hex(8), "utc": store._now_utc(), "kind": kind, "text": _text(text), "topic": _wanted(topic, TOPICS),
            "state": _wanted(state, ("open",) if kind == "question" else CHOICES[kind][:2]),
            "source": {"type": "person", "note": one_line(note, SOURCE_CHARS)}, "by": by, "history": []}
     _note(row, by, "state", row["state"])
@@ -495,7 +517,18 @@ def value_of(side, finding):
     return side["value"] if holds(side["value"], finding["text"]) else finding["text"]
 
 
-# ── The class of a meeting ────────────────────────────────────────────────────
+# ── The class of a meeting, and the topic of a finding ────────────────────────
+
+def topic_of(one):
+    """What a finding is about: "commercial" or "work"; one that does not say is commercial, which stays apart."""
+    return one.get("topic", TOPICS[0])
+
+
+def speaks_of_money(one):
+    """True if a finding, or the words it comes from, speaks of prices, costs, margins or payments."""
+    said = (one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))
+    return any(_MONEY.search(text) for text in said)
+
 
 def class_of(record):
     """Whether a meeting is commercial or consulting: what the person said, or what its type says."""
