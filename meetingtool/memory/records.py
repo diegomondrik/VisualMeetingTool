@@ -14,6 +14,7 @@ meeting, or a person who wrote it.
 import contextlib
 import dataclasses
 import difflib
+import functools
 import hashlib
 import json
 import re
@@ -397,6 +398,12 @@ def _bare(line):
     return " ".join(re.sub(r"\*\*|__|`", "", line).split())
 
 
+@functools.lru_cache(maxsize=4)  # each finding of a meeting asks for the same report
+def _said_in(report):
+    """[(plain, the words that tell what it says)] of _lines."""
+    return tuple((plain, frozenset(search.words(line))) for plain, line in _lines(report))
+
+
 def _lines(report):
     """[(plain, as it is read)] of the lines of a report that say something, without its headings."""
     bare = [_bare(line) for line in report.splitlines() if not line.lstrip().startswith("#")]
@@ -421,14 +428,14 @@ def line_of(report, text, named=""):
     may say it with other words, or the one that clearly says it."""
     asked = search.words(text)
     best, score = "", 0.0
-    for plain, line in _lines(report):
-        found = len(asked & search.words(line)) / len(asked) if asked else 0
+    for plain, words in _said_in(report):
+        found = len(asked & words) / len(asked) if asked else 0
         if found > score:
             best, score = plain, found
     number = re.fullmatch(r"\[?R([1-9][0-9]{0,4})\]?", named)
-    if number and int(number.group(1)) <= len(_lines(report)):
-        plain, line = _lines(report)[int(number.group(1)) - 1]
-        shared = len(asked & search.words(line))
+    if number and int(number.group(1)) <= len(_said_in(report)):
+        plain, words = _said_in(report)[int(number.group(1)) - 1]
+        shared = len(asked & words)
         if shared and (score < 0.75 or shared * 2 >= len(asked)):
             return plain
     return best if score >= 0.75 else ""

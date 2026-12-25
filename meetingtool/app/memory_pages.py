@@ -497,12 +497,12 @@ def images_hint(view, count):
             f"{view.t('app.images.used_hint')}</p>")
 
 
-def new_meeting_block(view, company):
+def new_meeting_block(view, pays):
     """What the form of a new meeting says of the project's memory (sketch, screen 9)."""
     return (f"<fieldset><legend>{view.t('app.memory.title')}</legend><label><input type=\"checkbox\" name=\"findings\" "
-            f"value=\"yes\" checked> {view.t('app.findings.at_end')}</label><p class=\"hint\">{view.t('app.findings.at_end_hint', company=company)}</p>"
+            f"value=\"yes\" checked> {view.t('app.findings.at_end')}</label><p class=\"hint\">{view.t('app.findings.at_end_hint', company=pays["company"])}</p>"
             f"<p class=\"field\"><b>{view.t('app.class.title')}</b></p><div class=\"choices\">{class_choices(view, 'consulting')}</div>"
-            f"<p class=\"hint\">{view.t('app.class.hint')}</p></fieldset>")
+            f"<p class=\"hint\">{view.t('app.class.hint')}</p>{_hidden(findings_with=pays['model'])}</fieldset>")
 
 
 def person_block(view, name, limit):

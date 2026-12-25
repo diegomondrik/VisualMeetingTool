@@ -1082,7 +1082,8 @@ TEXTS = {
     "app.conflict.why": "Por qué, o quién lo confirmó (opcional)",
     "app.conflict.kept": (
         "La que no vale no se borra: queda como «Reemplazado», con tu motivo. Los informes de las reuniones no "
-        "cambian. Podés volver atrás."),
+        "cambian. Podés volver atrás. Si valen las dos, tu motivo va también al documento y a la IA que escribe "
+        "los próximos informes."),
     "app.conflict.not_hint": "Si las dos frases hablan de cosas distintas:",
     "app.conflict.not": "No es una contradicción",
     "app.conflict.none": "No hay contradicciones sin resolver.",

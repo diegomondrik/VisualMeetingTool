@@ -12,7 +12,7 @@ from unittest import mock
 import docx
 
 from meetingtool import spending
-from meetingtool.app import company, jobs, library
+from meetingtool.app import company, jobs, library, memory
 from meetingtool.memory import MemoryFailure, finding, numbers, records, requirements
 from meetingtool.projects import store
 from meetingtool.report import document
@@ -80,9 +80,10 @@ class NumbersTest(unittest.TestCase):
                 ("a las 18:00", "a las seis de la tarde", "es"), ("de ocho a cinco", "De 8:00 a 17:00.", "es"),
                 ("from nine to five", "9:00 to 5:00", "en"), ("by twenty twenty-seven", "By 2027.", "en"),
                 ("one and a half million", "USD 1.5 million", "en"), ("cero coma cinco", "0,5", "es"),
-                ("son veinte\ny cinco más", "20 y 5", "es"), ("quince\nmil", "15.000", "es")):
+                ("son veinte\ny cinco más", "20 y 5", "es"), ("quince\nmil", "15.000", "es"), ("USD15.000", "quince mil", "es"),
+                ("quince mil", "U$S15.000", "es")):
             self.assertEqual(numbers.Source(said).lacks(written, language), [], written)
-        for language, spellings in (("es", ("quince mil", "15 mil", "15.000", "15000")), ("es", ("dos mil", "2 mil", "2.000", "2000")),
+        for language, spellings in (("es", ("quince mil", "15 mil", "15.000", "15000")), ("es", ("quince mil quinientos", "15 mil 500", "15.500")), ("es", ("dos mil", "2 mil", "2.000", "2000")),
                                     ("es", ("dos mil cincuenta", "2.050", "2050")), ("es", ("trescientos mil", "300 mil", "300.000")),
                                     ("es", ("un millón y medio", "1,5 millones", "1.500.000", "uno coma cinco millones")),
                                     ("en", ("fifteen thousand", "15 thousand", "15,000", "15k")),
@@ -90,7 +91,8 @@ class NumbersTest(unittest.TestCase):
             for said in spellings:
                 for written in spellings:
                     self.assertEqual(numbers.Source(f"son {said} total").lacks(f"son {written} total", language), [], (said, written))
-        for said, written in (("medio millón", "USD 1.000.000"), ("arriba de 15 mil", "USD 1.000"), ("las 8", "las 20 facturas"), ("diez por ciento", "El 100 %"), ("quince mil", "noventa mil"),
+        for said, written in (("medio millón", "USD 1.000.000"), ("arriba de 15 mil", "USD 1.000"), ("las 8", "las 20 facturas"),
+                              ("queda en 8% y at 8%", "at 20%"), ("va a las 8 sucursales", "va a las 20 sucursales"), ("diez por ciento", "El 100 %"), ("quince mil", "noventa mil"), ("son 15.000", "USD99.000"), ("son 15.000", "U$S99.000"),
                               ("el quince de marzo", "el dieciséis de marzo"), ("a las ocho y media", "a las nueve y media")):
             self.assertTrue(numbers.Source(said).lacks(written, "es"), written)
 
@@ -235,6 +237,7 @@ class CheckTest(unittest.TestCase):
         # a copy as long as an answer allows, of words that are there but never in that order
         with self.assertRaises(qa.QAError):
             check(*[RULE | {"quote": "a " * 300}, *[RULE | {"quote": "a " * 60}] * 9], turns=[(0, "Ana", "a b c " * 1500)])
+        numbers.Source("1/1/20 " * 4000)
         self.assertLess(time.monotonic() - begun, 60)
 
     def test_the_question_of_a_contradiction_does_not_say_its_data(self):
@@ -792,6 +795,15 @@ class RememberingTest(Remembering):
             with self.assertRaises(jobs.JobError) as refused:
                 self.app.runner.start(request)
         self.assertIn("buscar los hallazgos", refused.exception.message.text("es"))
+
+    def test_the_company_the_form_named_is_the_one_asked(self):
+        pays = memory.way_to_pay(self.data)
+        page = self.page(f"/p/{self.project}/new")
+        self.assertIn(f"va a {pays['company']}", page)
+        self.assertIn(f'name="findings_with" value="{pays["model"]}"', page)
+        with self.assertRaises(AssertionError) as refused:
+            self.made(findings_with="another-model")
+        self.assertIn("abrila de nuevo", str(refused.exception))
 
     def test_the_list_is_searched_and_changed_by_hand(self):
         self.made()

@@ -70,9 +70,13 @@ _WORD = re.compile(r"[^\W\d_]+|\d+(?:[.,:]\d+)*|[^\w\s-]")
 _CLOCK = re.compile(r"(?<![\d:.,])(\d{1,2}):(\d{2})(?!\d)")
 _DOTTED = re.compile(r"\b(las|la|at|by) (\d{1,2})\.([0-5]\d)(?![\d.,]*\d|\s*(?:%|por ciento|per ?cent|mil))", re.I)
 # An hour said with no minutes: "a las 20", "8 pm"; and two of them: "de 8 a 5".
-_WHOLE_HOUR = re.compile(r"\b(?:(?:a|desde|hasta|para|de) las?|at|until) (\d{1,2})(?![\d:.,]*\d)|"
+_WHOLE_HOUR = re.compile(r"\b(?:(?:a|desde|hasta|para|de) las?|at|until) (\d{1,2})(?![\d:.,]*\d)"
+                         r"(?=\s*(?:$|[.,;:?!)\n»]|(?:de la|del|horas|hs|am|pm|a\.m|p\.m|o'clock|y|o|a|and|or|to|on|in|every|each|"
+                         r"los|el|cada|todos|hasta|until|sharp|en punto)\b))|"
                          r"(?<![\d:.,])(\d{1,2}) ?(?:am|pm|a\.m\.|p\.m\.|o'clock)", re.I)
 _BETWEEN = re.compile(r"\b(?:de|from) (\d{1,2}) (?:a|to) (\d{1,2})(?![\d:.,]*\d)", re.I)
+# An amount stuck to its currency, "USD15.000", which figures_in would take for a code.
+_CURRENCY = re.compile(r"(?<![^\W_])(usd|u\$[sd]|us\$|ars|ar\$|eur|mxn|clp|cop|uyu|pen|brl|gbp)(?=\d)", re.I)
 # What is counted with a half said after it: "dos años y medio".
 _UNITS = set("ano anos mes meses semana semanas dia dias hora horas minuto minutos punto puntos metro metros kilo kilos "
              "year years month months week weeks day days hour hours minute minutes point points".split())
@@ -160,7 +164,8 @@ class _Reader:
                 value, at = 1, at + 1
             elif word in _ZERO:
                 value, at = 0, at + 1
-            elif word[:1].isdigit() and ":" not in word and self.at(at + 1) in scales:  # "15 mil"
+            elif (word[:1].isdigit() and ":" not in word and self.at(at + 1) in scales  # "15 mil", and not "en 2026 mil"
+                  and (self.at(at + 1) != words.thousand or qa.number(word) < 1000)):
                 value, at = qa.number(word), at + 1
         if value is not None:
             if self.at(at) in words.point:
@@ -176,6 +181,8 @@ class _Reader:
             return value + 500, self._half(at)
         rest = at + (words.joins == "and" and self.at(at) == "and")
         more, after = self._group(rest)
+        if more is None and re.fullmatch(r"[1-9]\d\d", self.at(at)):  # "15 mil 500"
+            more, after = int(self.at(at)), at + 1
         return (value, at) if more is None else (value + more, after)
 
     def number(self, at):
@@ -241,7 +248,7 @@ def _with_half(reader, at):
 def digits(text, language):
     """A text with its numbers, its dates and its times said in words written
     with digits. "un" and "one" alone are left: they are mostly an article."""
-    text = unicodedata.normalize("NFC", text)
+    text = _CURRENCY.sub(r"\1 ", unicodedata.normalize("NFC", text))
     found = list(_WORD.finditer(text))
     words = [_plain(one.group()) for one in found]
     reader, parts, copied, at = _Reader(words, language), [], 0, 0

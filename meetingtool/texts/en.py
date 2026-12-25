@@ -1082,7 +1082,8 @@ TEXTS = {
     "app.conflict.why": "Why, or who confirmed it (optional)",
     "app.conflict.kept": (
         "The one that does not hold is not deleted: it stays as «Replaced», with your reason. The reports of the "
-        "meetings do not change. You can undo it."),
+        "meetings do not change. You can undo it. If both hold, your reason also goes into the document and to the AI "
+        "that writes the next reports."),
     "app.conflict.not_hint": "If the two sentences speak of different things:",
     "app.conflict.not": "It is not a contradiction",
     "app.conflict.none": "There are no contradictions to settle.",

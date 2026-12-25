@@ -244,6 +244,8 @@ def check_request(data, data_dir, uploads, meeting_types, languages, videos=None
     # Only a meeting whose screens are sent is looked at again without asking (WI-3.0.0-6).
     auto = use == "screen" and company.reviews_mode(data_dir) == "auto"
     findings = text("findings") == "yes"  # looked for at the end of the report (WI-3.0.0-7)
+    if findings and text("findings_with") not in ("", chosen["summary"]):  # the page named another company
+        raise JobError("review.other_terms")
     meeting_class = text("meeting_class")
     if meeting_class and meeting_class not in records.CLASSES:
         raise JobError("memory.unknown_choice", value=meeting_class[:40])

@@ -26,6 +26,7 @@ on screen, within its span. Refused like an incomplete summary: retried once,
 then nothing is delivered.
 """
 
+import bisect
 import dataclasses
 import datetime
 import hashlib
@@ -291,9 +292,11 @@ def _dates_in(lowered):
             month = MONTHS[month] if month in MONTHS else int(month)
             if 1 <= int(day) <= 31 and 1 <= month <= 12:
                 found.append((match.start(), match.end(), (int(day), month, int(year) if year else None)))
-    taken = []
+    taken, places = [], []  # `places`, in the order of the text: only its neighbours may overlap one
     for start, end, date in sorted(found, key=lambda item: (item[2][2] is None, item[0])):
-        if not any(start < other_end and other_start < end for other_start, other_end, _ in taken):
+        at = bisect.bisect_left(places, (start, end))
+        if (at == 0 or places[at - 1][1] <= start) and (at == len(places) or end <= places[at][0]):
+            places.insert(at, (start, end))
             taken.append((start, end, date))
     return taken
 
