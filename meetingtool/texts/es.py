@@ -962,7 +962,7 @@ TEXTS = {
         "sin respuesta."),
     "app.findings.at_end": "Buscar hallazgos al terminar el informe",
     "app.findings.at_end_hint": (
-        "Es un pedido más a la IA, solo con texto. Con clave propia entra en el tope de la reunión."),
+        "Es un pedido más a la IA, solo con texto, que va a {company}. Con clave propia entra en el tope de la reunión."),
     "app.findings.not_done": (
         "El informe está completo, pero no se pudieron buscar los hallazgos: {reason}. Podés pedirlo desde la "
         "reunión."),
@@ -981,6 +981,7 @@ TEXTS = {
     "app.findings.searched": "Se buscaron el {day}.",
     "app.findings.with_chatgpt": "Con tu suscripción de ChatGPT.",
     "app.findings.cost": "Costó {cost}.",
+    "app.findings.failed_cost": "Otra búsqueda que no sirvió costó {cost}.",
     "app.findings.left_out_one": "Se descartó 1 cosa que no se pudo comprobar con lo que se dijo.",
     "app.findings.left_out": "Se descartaron {count} cosas que no se pudieron comprobar con lo que se dijo.",
     "app.findings.uncompared": "El proyecto tiene tantos hallazgos que {count} de los más viejos no se compararon.",
@@ -1041,6 +1042,7 @@ TEXTS = {
     "app.finding.added_by": "Agregado a mano por {who} el {day}",
     "app.finding.added": "Agregado a mano el {day}",
     "app.finding.no_reply": "No hay una respuesta en la reunión.",
+    "app.finding.reply_unsure": "La IA señaló una respuesta que no se pudo comprobar: fijate en la reunión.",
     "app.finding.unquoted": "Esa frase no dice {figures}: comprobalo en la reunión antes de confirmar.",
     "app.finding.somebody": "alguien",
     "app.finding.against": "No coincide con {meeting}:",
@@ -1135,6 +1137,10 @@ TEXTS = {
     "memory.already_there": "el proyecto ya tiene un hallazgo que dice lo mismo",
     "memory.conflict_ended": "esa contradicción ya no está pendiente: recargá la página",
     "memory.nothing_marked": "no marcaste ni corregiste ninguno",
+    "memory.which_one": "¿Cuál de los dos datos vale?",
+    "memory.no_key": (
+        "para buscar los hallazgos falta la clave de {provider}: guardala en Aj"
+        "ustes, o destildá «Buscar hallazgos al terminar el informe»"),
     "memory.answer.shape": "un hallazgo no tiene la forma pedida",
     "memory.answer.quote": "nadie dijo «{quote}» en la reunión",
     "memory.answer.figure": "un hallazgo dice cifras o fechas que no están en la reunión: {figures}",

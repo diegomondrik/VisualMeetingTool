@@ -609,6 +609,10 @@ class Runner:
     def start(self, request, wait=False):
         check_models(request)
         keys = self._keys(request)
+        if request.get("findings"):  # said now, and not when the meeting ends
+            for provider in paid_providers({"format": "findings", "payment": request["payment"], "models": request["models"]}):
+                if not (self.read_key() if provider is providers.GEMINI else self.read_key(provider.key_name)):
+                    raise JobError("memory.no_key", provider=provider.label)
         if uses_chatgpt(request.get("payment", "keys"), request["format"]):
             self.codex.check()
         with self.lock:

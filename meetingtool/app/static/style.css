@@ -166,6 +166,7 @@ form .choices label.inline { margin: 4px 0; }
 .filters input, .filters select { min-width: 0; }
 .filters input { flex: 1 1 220px; }
 .filters select { flex: 0 1 auto; max-width: 220px; }
+form:has(select[name="kind"] option[value="question"]:checked) .add-state { display: none; }  /* it has no answer yet */
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .pair > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; overflow-wrap: anywhere; min-width: 0; }
 .pair .datum { font-size: 1.3rem; font-weight: 700; margin: 4px 0; }

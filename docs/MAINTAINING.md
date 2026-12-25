@@ -57,8 +57,8 @@ What a project remembers of its meetings is `meetingtool/memory/`
 - `records` keeps the findings and the contradictions. A finding's state is
   what the person said of it, and `Memory.states` works out what the
   contradictions add: undoing one gives both findings back what they had.
-  Nothing is deleted, and each change carries how many the page had seen, so
-  that an old page does not write over a newer one.
+  Nothing is deleted, and each change carries a mark of what the page showed
+  (`records.seen`), so that an old page does not write over a newer one.
 - What is confirmed goes into the project's knowledge
   (`store.render_knowledge`), after the meetings and out of the context, whose
   figures count as said.
@@ -176,11 +176,13 @@ What reaches the program from outside, and what looks at it first:
   checked by the program: the person sees that screen before accepting. What
   the person writes goes through `versions.check_body`.
 - A meeting's findings: `finding.check_answer` finds each quote in the
-  transcript (`finding.Said`) and takes from there who said it and when; an
-  item whose quote nobody said, or with a figure, a date, a time or an address
-  that neither the transcript nor the report gives, is left out and counted.
-  Numbers said in Spanish words count (`finding.spoken_numbers`). A
-  contradiction must name a finding the request sent and a datum of each text.
+  transcript (`finding.Said`) and keeps the words that are there, not the
+  model's copy, with who said them and when; an item whose quote nobody said,
+  or that changes its figures or what it denies, or with a figure, a date, a
+  time or an address that neither the transcript nor the report gives, is left
+  out and counted. Numbers said in words count, in Spanish and in English, on
+  both sides (`numbers.digits`). A contradiction must name a finding the
+  request sent and a datum of each text; its question cannot say either.
   That the sentence means what its quote means is not checked by the program:
   the person sees both, and the figures the quote does not say.
 - HTTP requests to the application: `server.refusal` runs before any route (a

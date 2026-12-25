@@ -12,8 +12,8 @@ from unittest import mock
 import docx
 
 from meetingtool import spending
-from meetingtool.app import company, library
-from meetingtool.memory import MemoryFailure, finding, records, requirements
+from meetingtool.app import company, jobs, library
+from meetingtool.memory import MemoryFailure, finding, numbers, records, requirements
 from meetingtool.projects import store
 from meetingtool.report import document
 from meetingtool.summary import qa, writer
@@ -53,11 +53,33 @@ def check(*items, known=(), final=True, report=REPORT, turns=TURNS):
 
 
 class NumbersTest(unittest.TestCase):
-    def test_the_numbers_said_in_words(self):
-        for text, numbers in (("arriba de quince mil", {15000}), ("dos millones y medio", {2500000}),
-                              ("ciento veinte mil quinientos", {120500}), ("treinta y cinco", {35}), ("un tema", set()),
-                              ("dos mil, tres mil", {2000, 3000}), ("veinte, treinta", {20, 30}), ("", set())):
-            self.assertEqual(finding.spoken_numbers(text), numbers, text)
+    def test_the_numbers_said_in_words_are_written_with_digits(self):
+        for language, cases in {
+            "es": {"arriba de quince mil": "arriba de 15000", "dos millones y medio": "2500000", "medio millón": "500000",
+                   "ciento veinte mil quinientos": "120500", "treinta y cinco": "35", "un tema": "un tema",
+                   "dos mil, tres mil": "2000, 3000", "veinte, treinta": "20, 30", "": "", "ciento uno": "101",
+                   "dos coma cinco por ciento": "2.5 por ciento", "diez por ciento": "10 por ciento",
+                   "enero de dos mil veintisiete": "enero de 2027", "el primero de marzo": "el 1 de marzo",
+                   "a las ocho y media": "a las 8:30", "a las nueve menos cuarto": "a las 8:45", "a las 8.30": "a las 8:30",
+                   "uno coma cinco millones": "1500000", "ten en cuenta": "ten en cuenta"},
+            "en": {"fifteen thousand": "15000", "one hundred and twenty": "120", "two and a half million": "2500000",
+                   "half a million": "500000", "March fifteenth": "March 15", "March twenty-first": "March 21",
+                   "at eight thirty": "at 8:30", "twenty twenty-seven": "2027", "two point five": "2.5",
+                   "once a week, no one": "once a week, no one"}}.items():
+            for said, written in cases.items():
+                self.assertEqual(numbers.digits(said, language), written)
+
+    def test_a_figure_holds_however_it_was_said(self):
+        for said, written, language in (
+                ("El presupuesto es de medio millón", "USD 500.000", "es"), ("un solo depósito", "Hay 1 depósito.", "es"),
+                ("a las 20 horas", "A las 20:00", "es"), ("a las ocho y media", "A las 20:30", "es"),
+                ("es del 2,5 %", "dos coma cinco por ciento", "es"), ("el quince de marzo", "El 15/03.", "es"),
+                ("las de más de 10k", "Más de diez mil.", "es"), ("two million dollars", "USD 2,000,000", "en"),
+                ("by March fifteenth", "By March 15.", "en")):
+            self.assertEqual(numbers.Source(said).lacks(written, language), [], written)
+        for said, written in (("medio millón", "USD 1.000.000"), ("diez por ciento", "El 100 %"), ("quince mil", "noventa mil"),
+                              ("el quince de marzo", "el dieciséis de marzo"), ("a las ocho y media", "a las nueve y media")):
+            self.assertTrue(numbers.Source(said).lacks(written, "es"), written)
 
 
 class CheckTest(unittest.TestCase):
@@ -81,6 +103,50 @@ class CheckTest(unittest.TestCase):
                       {"text": "Lo muestra frame_001_t00-08-15.jpg."}, {"text": "x" * 600}, {"text": "Se corta a las 18:30."}):
             found = check(WEEKLY, RULE | wrong)
             self.assertEqual(([one["kind"] for one in found.findings], found.left_out), (["requirement"], 1), wrong)
+
+    def test_the_words_shown_are_the_ones_said_and_not_the_copy(self):
+        said = [(495, "Luis", "Eso, eh, las facturas grandes las tiene que aprobar siempre Finanzas, creo."),
+                (900, "Ana", "El proyecto cuesta veinte mil en total.")]
+        rule = RULE | {"text": "Las facturas grandes las aprueba Finanzas.", "frame": ""}
+        for copied in ("las facturas grandes las tiene que aprobar Finanzas", "Las facturas grandes las debe que aprobar siempre Finanzas"):
+            (found,) = check(rule | {"quote": copied}, turns=said).findings
+            self.assertEqual(found["quote"], "las facturas grandes las tiene que aprobar siempre Finanzas")
+
+    def test_a_copy_with_another_figure_or_the_opposite_is_not_what_was_said(self):
+        said = [(495, "Luis", "Arriba de quince mil dólares lo tiene que aprobar siempre Finanzas."),
+                (900, "Ana", "El proyecto cuesta veinte mil en total."),
+                (950, "Luis", "Las facturas de los proveedores no necesitan aprobación de Finanzas.")]
+        for wrong in ({"text": "Las de más de USD 20.000 las aprueba Finanzas.",
+                       "quote": "Arriba de veinte mil dólares lo tiene que aprobar siempre Finanzas"},
+                      {"text": "Las facturas de los proveedores necesitan aprobación.",
+                       "quote": "Las facturas de los proveedores sí necesitan aprobación de Finanzas"}):
+            with self.assertRaises(qa.QAError):
+                check(RULE | wrong, turns=said)
+        # a denial the copy left out is shown to the person
+        (found,) = check(RULE | {"text": "Es de Finanzas.", "quote": "necesitan aprobación de Finanzas"}, turns=said).findings
+        self.assertTrue(found["quote"].startswith("no necesitan"), found["quote"])
+        # and a figure said, of something else, is told
+        (found,) = check(RULE | {"text": "Las de más de veinte mil las aprueba Finanzas.",
+                                 "quote": "Arriba de quince mil dólares lo tiene que aprobar"}, turns=said).findings
+        self.assertEqual(found["unquoted"], ["20000"])
+
+    def test_a_figure_in_words_that_nobody_said_is_left_out(self):
+        with self.assertRaises(qa.QAError):
+            check(RULE | {"text": "Las facturas de más de noventa mil dólares necesitan aprobación."})
+        self.assertEqual(check(RULE | {"text": "Las de más de quince mil las aprueba Finanzas."}).findings[0]["unquoted"], [])
+
+    def test_a_reply_cut_in_two_is_found_and_one_nobody_gave_is_told(self):
+        said = [(1, "Ana", "Necesitamos ver todas las semanas"), (3, "Luis", "Ajá."), (4, "Ana", "qué se rechazó."),
+                (5, "Luis", "Sí, eso"), (7, "Luis", "va.")]
+        (found,) = check(WEEKLY, turns=said).findings
+        self.assertEqual((found["quote"], found["reply"]["quote"], found["reply_unsure"]),
+                         ("Necesitamos ver todas las semanas qué se rechazó.", "Sí, eso va.", False))
+        (found,) = check(WEEKLY | {"reply": "De ninguna manera"}, turns=said).findings
+        self.assertEqual((found["reply"], found["reply_unsure"]), (None, True))
+
+    def test_what_is_already_there_counts_as_a_good_answer(self):
+        found = check(RULE, WEEKLY | {"quote": "nadie dijo jamás esta frase"}, known=[("K1", KNOWN | {"text": RULE["text"]})])
+        self.assertEqual((found.findings, found.left_out), ([], 1))
 
     def test_an_answer_that_is_mostly_wrong_is_asked_again_once(self):
         wrong = [RULE | {"text": f"Cuesta USD {number}."} for number in (777, 888)]
@@ -147,7 +213,21 @@ class CheckTest(unittest.TestCase):
         turns = [(n, "Ana", "palabra " * 30) for n in range(4000)]
         with self.assertRaises(qa.QAError):
             check(*[RULE | {"quote": "palabra otra cosa que nadie dijo " * 5} for _ in range(40)], turns=turns)
+        # a copy as long as an answer allows, of words that are there but never in that order
+        with self.assertRaises(qa.QAError):
+            check(*[RULE | {"quote": "a " * 300}, *[RULE | {"quote": "a " * 60}] * 9], turns=[(0, "Ana", "a b c " * 1500)])
         self.assertLess(time.monotonic() - begun, 20)
+
+    def test_the_question_of_a_contradiction_does_not_say_its_data(self):
+        for question in ("¿Aprueba Finanzas desde USD 10.000 o desde USD 15.000?", "¿Desde quince mil, como dijo Luis?",
+                         "¿Son USD 777.000?"):
+            ((_, _, asked, _, _),) = check(RULE | {"contradicts": [AGAINST | {"question": question}]},
+                                           known=[("K1", KNOWN)]).conflicts
+            self.assertEqual(asked, "¿Cuál de los dos datos vale?")
+
+    def test_a_name_that_cannot_be_written_is_cleaned(self):
+        (found,) = check(RULE, turns=[(495, "Lu\x01is\u202e", TURNS[0][2])]).findings
+        self.assertEqual(found["speaker"].replace(" ", ""), "Luis")
 
 
 class Kept(unittest.TestCase):
@@ -172,11 +252,17 @@ class Kept(unittest.TestCase):
         records.add_search(self.data, self.project, meeting, found, label="IA", cost_usd=0.01, unknown_usd=0, subscription=False)
         return [one["id"] for one in self.read().findings[-len(items):]]
 
+    def mark(self, identifier):
+        """What a page would send back of a finding or a contradiction it shows now."""
+        memory = self.read()
+        row = memory.finding(identifier)
+        return records.seen(row) if row else memory.seen(memory.conflict(identifier))
+
     def state(self, identifier):
         return self.read().states()[identifier]
 
     def say(self, identifier, state=None, text=None, by="Marta", **more):
-        seen = len(self.read().finding(identifier)["history"])
+        seen = records.seen(self.read().finding(identifier))
         records.change(self.data, self.project, identifier, seen, by, state=state, text=text, **more)
 
     def against(self, state="confirmed"):
@@ -188,7 +274,7 @@ class Kept(unittest.TestCase):
         return ten, fifteen, self.read().conflicts[0]["id"]
 
     def settle(self, conflict, outcome, why=""):
-        records.settle(self.data, self.project, conflict, len(self.read().conflict(conflict)["history"]), outcome, "Marta", why)
+        records.settle(self.data, self.project, conflict, self.read().seen(self.read().conflict(conflict)), outcome, "Marta", why)
 
 
 class RecordsTest(Kept):
@@ -206,21 +292,23 @@ class RecordsTest(Kept):
 
     def test_the_form_is_kept_whole_or_not_at_all(self):
         rule, weekly = self.add(self.first, RULE, WEEKLY)
-        for wrong in ((weekly, 0, "open", None), (weekly, 5, "confirmed", None), (weekly, 0, None, " "),
-                      ("f" * 16, 0, "confirmed", None), (weekly, 0, None, "x" * 501)):
+        now, first = self.mark(weekly), self.mark(rule)
+        for wrong in ((weekly, now, "open", None), (weekly, "0", "confirmed", None), (weekly, now, None, " "),
+                      ("f" * 16, 0, "confirmed", None), (weekly, now, None, "x" * 501)):
             with self.assertRaises(MemoryFailure):
-                records.review(self.data, self.project, self.first["id"], [(rule, 0, "confirmed", None), wrong], "")
+                records.review(self.data, self.project, self.first["id"], [(rule, first, "confirmed", None), wrong], "")
         self.assertEqual({self.state(rule), self.state(weekly)}, {"pending"})
         with self.assertRaises(MemoryFailure):  # of another meeting
-            records.review(self.data, self.project, self.other["id"], [(rule, 0, "confirmed", None)], "")
-        self.assertEqual(records.review(self.data, self.project, self.first["id"], [(rule, 0, "confirmed", "Otro texto.")], ""), 1)
+            records.review(self.data, self.project, self.other["id"], [(rule, first, "confirmed", None)], "")
+        self.assertEqual(records.review(self.data, self.project, self.first["id"], [(rule, first, "confirmed", "Otro texto.")], ""), 1)
         self.assertEqual((self.read().finding(rule)["text"], self.read().finding(rule)["first_text"]), ("Otro texto.", RULE["text"]))
 
     def test_an_old_page_does_not_write_over_a_newer_change(self):
         (rule,) = self.add(self.first, RULE)
+        before = self.mark(rule)
         self.say(rule, "confirmed")
         with self.assertRaises(MemoryFailure):
-            records.change(self.data, self.project, rule, 0, "", state="discarded")
+            records.change(self.data, self.project, rule, before, "", state="discarded")
         self.assertEqual(self.state(rule), "confirmed")
 
     def test_a_contradiction_is_settled_and_undone(self):
@@ -235,13 +323,40 @@ class RecordsTest(Kept):
             self.say(ten, "discarded")
         with self.assertRaises(MemoryFailure):
             self.settle(conflict, ten)
-        records.reopen(self.data, self.project, conflict, 1, "Marta")
+        records.reopen(self.data, self.project, conflict, self.mark(conflict), "Marta")
         self.assertEqual((self.state(ten), self.state(fifteen)), ("conflict", "conflict"))
         self.settle(conflict, "both", "Una es para servicios")
         self.assertEqual((self.state(ten), self.state(fifteen)), ("confirmed", "confirmed"))
-        records.reopen(self.data, self.project, conflict, 3, "")
+        records.reopen(self.data, self.project, conflict, self.mark(conflict), "")
         self.settle(conflict, "not")
         self.assertEqual(self.read().open_conflicts(), [])
+
+    def test_a_contradiction_is_settled_on_what_the_page_showed(self):
+        _, fifteen, conflict = self.against()
+        before = self.mark(conflict)
+        self.say(fifteen, text="Las facturas de más de USD 90.000 necesitan aprobación de Finanzas.")
+        with self.assertRaises(MemoryFailure):
+            records.settle(self.data, self.project, conflict, before, fifteen, "")
+
+    def test_what_replaces_another_may_be_replaced(self):
+        first, second, conflict = self.against()
+        self.settle(conflict, second)
+        (third,) = self.add(store.add_meeting(self.data, self.project, "Relevamiento 4", "2026-12-01", "requirements"),
+                            RULE | {"text": "Las facturas de más de 15.000 van a Finanzas."},
+                            conflicts=[(0, second, "¿Otra?", "15.000", "USD 15.000")])
+        self.say(third, "confirmed")
+        self.settle(self.read().conflicts[1]["id"], third)
+        self.assertEqual((self.state(second), self.read().decided_by(second)["winner"]), ("replaced", third))
+
+    def test_the_next_summary_reads_when_each_one_holds(self):
+        _, _, conflict = self.against()
+        self.settle(conflict, "both", "una es de servicios")
+        lines = records.confirmed_lines(self.data, self.project)
+        self.assertEqual([line.endswith("[una es de servicios]") for line in lines], [True, True])
+
+    def test_a_question_added_by_hand_is_open(self):
+        added = records.add(self.data, self.project, "question", "confirmed", "¿Quién paga el envío?", "", "")
+        self.assertEqual(self.state(added), "open")
 
     def test_left_pending_it_stays_with_its_note(self):
         *_, conflict = self.against()
@@ -267,7 +382,10 @@ class RecordsTest(Kept):
                        json.dumps(good | {"findings": [good["findings"][0] | {"state": "x"}]}),
                        json.dumps(good | {"findings": [good["findings"][0] | {"second": "8"}]}),
                        json.dumps(good | {"findings": good["findings"] * 2}),
-                       json.dumps(good | {"conflicts": [{"id": "b" * 16, "state": "open", "sides": []}]})):
+                       json.dumps(good | {"conflicts": [{"id": "b" * 16, "state": "open", "sides": []}]}),
+                       json.dumps(good | {"searches": [good["searches"][0] | {"cost_usd": "x"}]}),
+                       json.dumps(good | {"documents": [{"id": "\"><b>", "utc": "", "name": "", "count": 1}]}),
+                       '{"findings": ' + "[" * 100_000):
             self.path().write_text(broken, encoding="utf-8")
             with self.assertRaises(MemoryFailure):
                 records.add(self.data, self.project, "fact", "confirmed", "Hay 3 depósitos.", "", "")
@@ -283,7 +401,7 @@ class RecordsTest(Kept):
 
     def test_adding_by_hand(self):
         for kind, state, text in (("x", "confirmed", "a"), ("fact", "pending", "a"), ("fact", "confirmed", " . "),
-                                  ("question", "confirmed", "¿Quién?"), ("fact", None, "a"), ("fact", "confirmed", None)):
+                                  ("requirement", "open", "a"), ("fact", None, "a"), ("fact", "confirmed", None)):
             with self.assertRaises(MemoryFailure):
                 records.add(self.data, self.project, kind, state, text, "", "")
         records.add(self.data, self.project, "fact", "confirmed", "Hay  3\ndepósitos.\u202e", "Un correo", "Marta")
@@ -336,24 +454,46 @@ class ReportChangedTest(Kept):
 
     def changed(self, after):
         records.report_changed(self.data, self.project, self.first["id"], REPORT, after)
-        return self.read().finding(self.rule).get("changed")
+        changed = self.read().finding(self.rule).get("changed")
+        return changed and {"now": changed["now"]}
 
     def test_the_line_it_comes_from_was_corrected(self):
         self.assertEqual(self.changed(REPORT.replace("15.000", "18.000")),
                          {"now": "Las facturas de más de USD 18.000 necesitan aprobación de Finanzas."})
         with self.assertRaises(MemoryFailure):
-            records.after_report(self.data, self.project, self.rule, 0, "", "otra")
-        records.after_report(self.data, self.project, self.rule, 0, "Marta", "update")
+            records.after_report(self.data, self.project, self.rule, self.mark(self.rule), "", "otra")
+        records.after_report(self.data, self.project, self.rule, self.mark(self.rule), "Marta", "update")
         row = self.read().finding(self.rule)
         self.assertEqual((row["changed"], "18.000" in row["text"], row["state"]), (None, True, "pending"))
         with self.assertRaises(MemoryFailure):
-            records.after_report(self.data, self.project, self.rule, 1, "", "leave")
+            records.after_report(self.data, self.project, self.rule, self.mark(self.rule), "", "leave")
+
+    def test_corrected_twice_the_page_of_the_first_time_is_old(self):
+        self.changed(REPORT.replace("15.000", "18.000"))
+        before = self.mark(self.rule)
+        records.report_changed(self.data, self.project, self.first["id"], REPORT.replace("15.000", "18.000"),
+                               REPORT.replace("15.000", "20.000"))
+        with self.assertRaises(MemoryFailure):
+            records.after_report(self.data, self.project, self.rule, before, "", "update")
+
+    def test_put_back_or_already_said_there_is_nothing_to_decide(self):
+        other = REPORT.replace("15.000", "18.000")
+        self.assertIsNotNone(self.changed(other))
+        records.report_changed(self.data, self.project, self.first["id"], other, REPORT)
+        self.assertIsNone(self.read().finding(self.rule)["changed"])
+        self.say(self.rule, text="Las facturas de más de USD 18.000 necesitan aprobación de Finanzas.")
+        self.assertIsNone(self.changed(other))
+
+    def test_it_can_be_noticed_again_after_a_failure(self):
+        after = REPORT.replace("15.000", "18.000")
+        records.report_changed(self.data, self.project, self.first["id"], after, after)
+        self.assertIn("18.000", self.read().finding(self.rule)["changed"]["now"])
 
     def test_the_line_is_gone(self):
         self.assertEqual(self.changed(REPORT.replace(REPORT.splitlines()[2] + "\n", "")), {"now": ""})
         with self.assertRaises(MemoryFailure):
-            records.after_report(self.data, self.project, self.rule, 0, "", "update")
-        records.after_report(self.data, self.project, self.rule, 0, "", "discard")
+            records.after_report(self.data, self.project, self.rule, self.mark(self.rule), "", "update")
+        records.after_report(self.data, self.project, self.rule, self.mark(self.rule), "", "discard")
         self.assertEqual(self.state(self.rule), "discarded")
 
     def test_any_other_change_says_nothing(self):
@@ -420,11 +560,18 @@ class DocumentTest(Kept):
 
     def test_a_datum_of_a_commercial_meeting_is_not_told(self):
         self.against()
+        with records.changing(self.data, self.project) as memory:  # whatever the question says
+            memory.conflicts[0]["question"] = "¿Son 15.000, como dijo Luis?"
         store.change_meeting(self.data, self.project, self.other["id"], meeting_class="commercial")
         said = "\n".join(self.paragraphs(requirements.create(self.data, self.project)))
         self.assertIn("Hay otro dato", said)
         for private in ("15.000", "Luis", "Relevamiento 3"):
             self.assertNotIn(private, said)
+
+    def test_what_comes_from_a_meeting_that_is_not_there_stays_out(self):
+        (rule,) = self.add(self.first, RULE)
+        self.say(rule, "confirmed")
+        self.assertEqual(requirements.contents(self.read(), []).count, 0)
 
     def test_a_contradiction_with_something_not_reviewed_is_said_in_the_page(self):
         self.against(state=None)
@@ -476,6 +623,11 @@ class Remembering(Reviewing):
     def made(self, **fields):
         return super().made(**{"with_recording": False, "use": "conversation", "findings": "yes"} | fields)
 
+    mark = Kept.mark
+
+    def read(self):
+        return self.held()
+
     def held(self):
         return records.read(self.data, self.project)
 
@@ -504,7 +656,7 @@ class RememberingTest(Remembering):
             self.assertIn(said, page)
         self.api("/api/person", {"name": "Marta"})
         cost, detail = (one["id"] for one in self.held().findings)
-        data = self.ids(**{f"seen-{cost}": "0", f"text-{cost}": COST["text"], f"seen-{detail}": "0", f"text-{detail}": DETAIL["text"]})
+        data = self.ids(**{f"seen-{cost}": self.mark(cost), f"text-{cost}": COST["text"], f"seen-{detail}": self.mark(detail), f"text-{detail}": DETAIL["text"]})
         self.assertIn("no marcaste", self.api("/api/findings/review", data, expect=400)["error"])
         self.api("/api/findings/review", data | {f"state-{cost}": "confirmed", f"text-{detail}": "Juan manda el detalle."})
         self.assertEqual(list(self.held().states().values()), ["confirmed", "pending"])
@@ -567,14 +719,14 @@ class RememberingTest(Remembering):
         page = self.page(f"/p/{self.project}/conflicts")
         for said in ("¿Cómo está el total?", "Vale por encima de lo esperado", "La aplicación no elige por vos", "por revisar"):
             self.assertIn(said, page)
-        data = self.of(conflict=conflict["id"], seen="0", why="Lo dijo <b>Juan</b>")
+        data = self.of(conflict=conflict["id"], seen=self.mark(conflict["id"]), why="Lo dijo <b>Juan</b>")
         self.api("/api/conflict", data | {"outcome": "x"}, expect=400)
         self.api("/api/conflict", data | {"outcome": known})
         page = self.page(f"/p/{self.project}/conflicts")
         self.assertIn("Lo dijo &lt;b&gt;Juan&lt;/b&gt;", page)
         self.assertIn("Vale está bien.", page)
         self.assertIn("Reemplazado", self.page(f"/p/{self.project}/findings?state=replaced"))
-        self.api("/api/conflict/reopen", self.of(conflict=conflict["id"], seen="1"))
+        self.api("/api/conflict/reopen", self.of(conflict=conflict["id"], seen=self.mark(conflict["id"])))
         self.assertIn("Contradicciones (1)", self.page(f"/p/{self.project}"))
 
     def test_correcting_the_report_asks_about_its_findings(self):
@@ -588,9 +740,34 @@ class RememberingTest(Remembering):
         for page in (self.base, f"{self.base}/edit", f"/p/{self.project}/findings"):
             self.assertIn("Corregiste una parte del informe de la que sale 1 hallazgo", self.page(page))
         (one,) = self.held().findings
-        self.api("/api/finding/report", self.of(finding=one["id"], seen="0", choice="update"))
+        self.api("/api/finding/report", self.of(finding=one["id"], seen=self.mark(one["id"]), choice="update"))
         self.assertEqual(self.held().findings[0]["text"], "Juan manda el detalle el lunes")
         self.assertNotIn("Corregiste", self.page(self.base))
+
+    def test_a_report_corrected_while_its_findings_are_looked_for(self):
+        self.made(findings="no")
+        asked = finding.ask
+
+        def slowly(meeting, report, *more, **others):
+            found = asked(meeting, report, *more, **others)
+            found.findings[0]["line"] = records._lines(report)[0][0]
+            path = self.folder / writer.OUTPUT_NAME
+            path.write_text(report.replace(next(one for one in report.splitlines() if records._lines(one)), "Otra cosa."),
+                            encoding="utf-8")
+            return found
+
+        self.fake.script = [self.script()[1]]
+        with mock.patch.object(finding, "ask", slowly):
+            self.wait(self.api("/api/findings/search", self.searching())["job"])
+        self.assertIsNotNone(self.held().findings[0].get("changed"))
+
+    def test_without_the_key_that_looks_for_them_the_meeting_does_not_start(self):
+        with mock.patch.object(self.app.runner, "read_key", lambda name="gemini": "" if name != "gemini" else "x"):
+            request = {"format": "qa", "payment": "keys", "use": "conversation", "findings": True,
+                       "models": {"register": "gemini-flash-latest", "summary": "gpt-6.1-sol"}}
+            with self.assertRaises(jobs.JobError) as refused:
+                self.app.runner.start(request)
+        self.assertIn("buscar los hallazgos", refused.exception.message.text("es"))
 
     def test_the_list_is_searched_and_changed_by_hand(self):
         self.made()
@@ -599,10 +776,11 @@ class RememberingTest(Remembering):
         self.assertIn(DETAIL["text"], self.page(f"{base}?find=VIERNES+detalle"))
         self.assertIn("Ningún hallazgo coincide", self.page(f"{base}?find=helic%C3%B3ptero&kind=rule&state=x"))
         cost = self.held().findings[0]["id"]
-        self.api("/api/finding", self.of(finding=cost, seen="0", state="discarded", why="No sirve"))
+        before = self.mark(cost)
+        self.api("/api/finding", self.of(finding=cost, seen=before, state="discarded", why="No sirve"))
         self.assertIn("Hay 1 más que ya no cuenta", self.page(base))
         self.assertIn("No sirve", self.page(f"{base}?state=discarded"))
-        self.api("/api/finding", self.of(finding=cost, seen="0", state="confirmed"), expect=400)
+        self.api("/api/finding", self.of(finding=cost, seen=before, state="confirmed"), expect=400)
         self.api("/api/finding/add", self.of(kind="fact", state="confirmed", text="Hay <i>3</i> depósitos.", note="correo"))
         self.assertIn("Hay &lt;i&gt;3&lt;/i&gt; depósitos.", self.page(base))
         for path in ("/api/finding", "/api/finding/add", "/api/conflict", "/api/requirements", "/api/finding/report",

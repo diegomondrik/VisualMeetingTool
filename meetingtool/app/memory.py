@@ -104,7 +104,11 @@ def search(data_dir, project_id, meeting_id, *, channel, counters, max_cost_usd,
         with contextlib.suppress(Exception):  # the failure being told is the search's
             keep(None)
         raise
-    keep(found)
+    with store.data_lock(data_dir):
+        keep(found)
+        now = meeting.text
+        if now != text:  # corrected while the answer was on its way
+            records.report_changed(data_dir, project_id, meeting_id, text, now)
     return found
 
 

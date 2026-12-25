@@ -14,12 +14,13 @@ meeting, or a person who wrote it.
 import contextlib
 import dataclasses
 import difflib
+import hashlib
 import json
 import re
 import secrets
 from pathlib import Path
 
-from meetingtool import disk
+from meetingtool import disk, spending
 from meetingtool.memory import MemoryFailure
 from meetingtool.projects import store
 from meetingtool.review import search, versions
@@ -85,9 +86,19 @@ class Memory:
         return found
 
     def decided_by(self, identifier):
-        """The contradiction that says the state of a finding, or None."""
-        return next((one for one in self.conflicts if one["state"] == "one"
-                     and identifier in [side["finding"] for side in one["sides"]]), None)
+        """The contradiction that says the state of a finding, or None: one it lost, if it lost any."""
+        found = [one for one in self.conflicts if one["state"] == "one"
+                 and identifier in [side["finding"] for side in one["sides"]]]
+        return next((one for one in found if one["winner"] != identifier), found[0] if found else None)
+
+    def reasons(self, identifier):
+        """What the person wrote of the contradictions of a finding where both hold, in different cases."""
+        return [one["why"] for one in self.conflicts if one["state"] == "both" and one["why"]
+                and identifier in [side["finding"] for side in one["sides"]]]
+
+    def seen(self, conflict):
+        """What a page showed of a contradiction and of both its findings (seen())."""
+        return seen(conflict, *(self.finding(side["finding"]) for side in conflict["sides"]))
 
     def open_conflicts(self):
         """The contradictions the person has not settled, with both data still standing."""
@@ -114,6 +125,13 @@ class Memory:
     def searched(self, meeting_id):
         """The last search of a meeting that ended, or None."""
         return next((one for one in reversed(self.searches) if one["meeting"] == meeting_id and one["done"]), None)
+
+
+def seen(*rows):
+    """A mark of what a page showed of some findings or contradictions: a
+    change asked for with another one was made on something that is not there."""
+    shown = [[row["id"], row["state"], row.get("text"), row.get("changed"), len(row["history"])] for row in rows]
+    return hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:16]
 
 
 def _path(data_dir, project_id):
@@ -155,9 +173,11 @@ def _whole(record):
             and all(_whole_finding(row) for row in record["findings"])
             and all(_whole_conflict(row, known) for row in record["conflicts"])
             and all(_texts(row, "id", "meeting", "utc", "label") and type(row["done"]) is bool
+                    and _ID.fullmatch(row["id"]) and type(row["subscription"]) is bool
                     and all(type(row[name]) is int for name in ("found", "left_out", "uncompared"))
+                    and all(spending.amount(row[name]) for name in ("cost_usd", "unknown_usd"))
                     for row in record["searches"])
-            and all(_texts(row, "id", "utc", "name") and type(row["count"]) is int for row in record["documents"]))
+            and all(_texts(row, "id", "utc", "name") and _ID.fullmatch(row["id"]) and type(row["count"]) is int for row in record["documents"]))
 
 
 def read(data_dir, project_id):
@@ -170,7 +190,7 @@ def read(data_dir, project_id):
             return Memory(record["findings"], record["conflicts"], record["searches"], record["documents"])
     except FileNotFoundError:
         return Memory([], [], [], [])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
         pass
     raise MemoryFailure("memory.unreadable", path=str(path))
 
@@ -199,7 +219,8 @@ def confirmed_lines(data_dir, project_id):
         if states[one["id"]] == "confirmed":
             source = one["source"]
             where = ", ".join(part for part in (one.get("speaker"), source.get("title"), source.get("date")) if part)
-            lines.append(f"{one['text']}{f' ({where})' if where else ''}")
+            apart = "; ".join(memory.reasons(one["id"]))  # two that hold in different cases: which is each
+            lines.append(f"{one['text']}{f' ({where})' if where else ''}{f' [{apart}]' if apart else ''}")
             size += len(lines[-1])
             if size > KNOWN_CHARS:  # the newest ones; every summary of the project reads this
                 break
@@ -275,9 +296,9 @@ def _note(row, by, did, to, why=""):
     row["history"].append({"utc": store._now_utc(), "by": by, "did": did, "to": to, "why": why})
 
 
-def _seen(row, seen):
+def _seen(shown, now):
     """Refuse a change made on what the page showed before another one."""
-    if str(seen) != str(len(row["history"])):
+    if shown != now:
         raise MemoryFailure("memory.changed_meanwhile")
 
 
@@ -302,23 +323,23 @@ def _put(memory, row, by, *, state=None, text=None, why=""):
 
 def review(data_dir, project_id, meeting_id, asked, by):
     """What the person decided of a meeting's findings, all or none:
-    [(id, seen, state or None, text or None)]. Returns how many are left."""
+    [(id, shown (seen()), state or None, text or None)]. Returns how many are left."""
     with changing(data_dir, project_id) as memory:
-        for identifier, seen, state, text in asked:
+        for identifier, shown, state, text in asked:
             row = _found(memory.finding(identifier))
             if row["source"].get("meeting") != meeting_id:
                 raise MemoryFailure("memory.gone")
-            _seen(row, seen)
+            _seen(shown, seen(row))
             _put(memory, row, by, state=_wanted(state, CHOICES[row["kind"]]) if state else None,
                  text=_text(text) if text is not None else None)
         return len(memory.pending(meeting_id))
 
 
-def change(data_dir, project_id, identifier, seen, by, *, state=None, text=None, why=""):
+def change(data_dir, project_id, identifier, shown, by, *, state=None, text=None, why=""):
     """Correct a finding, or change its state."""
     with changing(data_dir, project_id) as memory:
         row = _found(memory.finding(identifier))
-        _seen(row, seen)
+        _seen(shown, seen(row))
         _put(memory, row, by, state=_wanted(state, CHOICES[row["kind"]]) if state is not None else None,
              text=_text(text) if text is not None else None, why=one_line(why, WHY_CHARS))
 
@@ -326,8 +347,9 @@ def change(data_dir, project_id, identifier, seen, by, *, state=None, text=None,
 def add(data_dir, project_id, kind, state, text, note, by):
     """A finding the person writes. Returns its identifier."""
     kind = _wanted(kind, KINDS)
+    state = "open" if kind == "question" else state  # nobody confirms a question
     row = {"id": secrets.token_hex(8), "utc": store._now_utc(), "kind": kind, "text": _text(text),
-           "state": _wanted(state, CHOICES[kind][:2] if kind != "question" else ("open",)),
+           "state": _wanted(state, ("open",) if kind == "question" else CHOICES[kind][:2]),
            "source": {"type": "person", "note": one_line(note, SOURCE_CHARS)}, "by": by, "history": []}
     _note(row, by, "state", row["state"])
     with changing(data_dir, project_id) as memory:
@@ -337,13 +359,13 @@ def add(data_dir, project_id, kind, state, text, note, by):
     return row["id"]
 
 
-def settle(data_dir, project_id, identifier, seen, outcome, by, why=""):
+def settle(data_dir, project_id, identifier, shown, outcome, by, why=""):
     """What the person says of a contradiction: `outcome` is the finding that
     holds, "both", "not" (they do not contradict each other) or "open" (left
     pending, with a note)."""
     with changing(data_dir, project_id) as memory:
         row = _found(memory.conflict(identifier))
-        _seen(row, seen)
+        _seen(shown, memory.seen(row))
         if row not in memory.open_conflicts():
             raise MemoryFailure("memory.conflict_ended")
         sides = [side["finding"] for side in row["sides"]]
@@ -353,11 +375,11 @@ def settle(data_dir, project_id, identifier, seen, outcome, by, why=""):
         _note(row, by, "settle", outcome, row["why"])
 
 
-def reopen(data_dir, project_id, identifier, seen, by):
+def reopen(data_dir, project_id, identifier, shown, by):
     """Undo what was said of a contradiction: both data get back the state they had."""
     with changing(data_dir, project_id) as memory:
         row = _found(memory.conflict(identifier))
-        _seen(row, seen)
+        _seen(shown, memory.seen(row))
         if row["state"] == "open":
             raise MemoryFailure("memory.conflict_ended")
         row |= {"state": "open", "winner": ""}
@@ -413,7 +435,8 @@ def line_of(report, text, named=""):
 
 def report_changed(data_dir, project_id, meeting_id, before, after):
     """Notice the findings whose line of the report is not there any more:
-    the person says whether the finding changes too."""
+    the person says whether the finding changes too. It can be done again:
+    `before` only helps to tell which line is the one that changed."""
     old, new = _lines(before), _lines(after)
     there, was = {plain for plain, _ in new}, [plain for plain, _ in old]
     with store.data_lock(data_dir):
@@ -421,27 +444,34 @@ def report_changed(data_dir, project_id, meeting_id, before, after):
             return
         with changing(data_dir, project_id) as memory:
             states = memory.states()
+            changes = difflib.SequenceMatcher(None, was, [plain for plain, _ in new], autojunk=False).get_opcodes()
             for one in memory.of_meeting(meeting_id):
-                if not one["line"] or one["line"] in there or one["line"] not in was or states[one["id"]] in ENDED:
+                if not one["line"] or one["line"] in there or states[one["id"]] in ENDED:
                     continue
-                at, now = was.index(one["line"]), ("", "")
-                for kind, first, last, start, end in difflib.SequenceMatcher(
-                        None, was, [plain for plain, _ in new], autojunk=False).get_opcodes():
+                words, now = search.words(one["line"]), ("", "")
+                at = was.index(one["line"]) if one["line"] in was else -1
+                if at < 0 and new:
+                    now = max(new, key=lambda line: len(words & search.words(line[1])))
+                    if len(words & search.words(now[1])) * 2 < len(words):
+                        now = ("", "")
+                for kind, first, last, start, end in changes:
                     if kind == "replace" and first <= at < last:
-                        words = search.words(old[at][1])
                         now = max(new[start:end], key=lambda line: len(words & search.words(line[1])))
                         if not words & search.words(now[1]):
                             now = ("", "")
-                one["line"], one["changed"] = now[0], {"now": now[1]}
+                first = (one.get("changed") or {}).get("was", one["line"])
+                # put back as it was, or as the finding already says: there is nothing to decide
+                settled = now[0] and now[0] in (first, same(one["text"]))
+                one["line"], one["changed"] = now[0], None if settled else {"now": now[1], "was": first}
 
 
-def after_report(data_dir, project_id, identifier, seen, by, choice):
+def after_report(data_dir, project_id, identifier, shown, by, choice):
     """What the person says of a finding whose line of the report was
     corrected: "update" takes what the report says now, "leave" keeps the
     finding as it is, and "discard" discards it."""
     with changing(data_dir, project_id) as memory:
         row = _found(memory.finding(identifier))
-        _seen(row, seen)
+        _seen(shown, seen(row))
         if not row.get("changed"):
             raise MemoryFailure("memory.changed_meanwhile")
         now = row["changed"]["now"]

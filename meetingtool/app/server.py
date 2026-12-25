@@ -352,7 +352,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if parts[2:] == ["new"]:
                 return self._html(pages.new_meeting_page(view, project, pages.meeting_types(), pages.languages(),
                                                          company.caps(data_dir), self._spent(view, project_id),
-                                                         memory_pages.new_meeting_block(view),
+                                                         memory_pages.new_meeting_block(
+                                                             view, memory.way_to_pay(data_dir)["company"]),
                                                          {kind: records.class_of({"meeting_type": kind})
                                                           for kind in pages.meeting_types()}))
             if parts[2] == "m" and len(parts) == 4:

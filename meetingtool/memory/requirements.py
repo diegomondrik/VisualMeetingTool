@@ -31,7 +31,7 @@ class Contents:
     pending: int  # not reviewed, so not in it
     against: int  # contradictions between something of the document and something not reviewed
     commercial: int  # reviewed, and left out for being of a commercial meeting
-    notes: dict  # {finding: what the person wrote when two data hold, in different cases}
+    notes: dict  # {finding: [what the person wrote when two data hold, in different cases]}
 
     @property
     def count(self):
@@ -45,8 +45,9 @@ def contents(memory, meetings, commercial=False):
     classes = {record["id"]: records.class_of(record) for record in meetings}
     states = memory.states()
 
-    def kept(one):
-        return commercial or classes.get(one["source"].get("meeting")) != records.CLASSES[0]
+    def kept(one):  # one of a meeting that is not there any more may have been commercial
+        meeting = one["source"].get("meeting")
+        return commercial or meeting is None or classes.get(meeting, records.CLASSES[0]) != records.CLASSES[0]
 
     def of(state):
         found = [one for one in memory.findings if states[one["id"]] == state and kept(one)]
@@ -63,7 +64,8 @@ def contents(memory, meetings, commercial=False):
     for one in memory.conflicts:
         sides = [memory.finding(side["finding"]) for side in one["sides"]]
         if one["state"] == "both" and one["why"] and all(kept(finding) for finding in sides):
-            notes |= {finding["id"]: one["why"] for finding in sides}
+            for finding in sides:
+                notes.setdefault(finding["id"], []).append(one["why"])
     reviewed = [one for one in memory.findings if states[one["id"]] in ("confirmed", "proposed", "open", "conflict")]
     return Contents(of("confirmed"), conflicts, of("proposed"), of("open"), len(memory.pending()), against,
                     sum(not kept(one) for one in reviewed), notes)
@@ -72,7 +74,7 @@ def contents(memory, meetings, commercial=False):
 def _flat(text):
     """Text to be read as it is: nothing in it is taken for a mark of the
     report's writing (bold, a frame's name) by document.build_report."""
-    text = " ".join(str(text).split()).replace("*", "\u2217").replace("`", "'").replace("__", "_ _")
+    text = records.one_line(str(text), 10_000).replace("*", "\u2217").replace("`", "'").replace("__", "_ _")
     return writer.FRAME_LIKE.sub(lambda match: match.group(0)[:-1] + " ", text).replace("[VERIFICAR", "[ VERIFICAR")
 
 
@@ -93,8 +95,7 @@ def markdown(found, language):
         lines = [f"- {_flat(one['text'])}"]
         if origin(one):
             lines.append(f"  - {_flat(origin(one))}")
-        if one["id"] in found.notes:
-            lines.append(f"  - {_flat(say('memory.document.both', why=found.notes[one['id']]))}")
+        lines += [f"  - {_flat(say('memory.document.both', why=why))}" for why in found.notes.get(one["id"], ())]
         return lines
 
     def chapter(number, key, lines):
@@ -102,7 +103,9 @@ def markdown(found, language):
 
     disputed = []
     for conflict, sides in found.conflicts:
-        disputed.append(f"- {_flat(conflict['question'])}")
+        seen = [one for _, one in sides if one is not None]
+        # the question may say something of what is left out
+        disputed.append(f"- {_flat(conflict['question'] if len(seen) == len(sides) else seen[0]['text'])}")
         for value, one in sides:
             disputed.append(f"  - {say('memory.document.commercial')}" if one is None else
                             f"  - {_flat(value)}: {_flat(origin(one))}")

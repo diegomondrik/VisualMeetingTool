@@ -3,7 +3,7 @@
 The request carries the meeting's report, its transcript and the findings the
 project already has, to compare them: no image and no video. The model copies,
 for each finding, the words somebody said; the program finds those words in
-the transcript, and takes from there who said them and when. A finding whose
+the transcript, and keeps them as they are there, with who said them and when. A finding whose
 words nobody said, or with a figure or a date that neither the transcript nor
 the report gives, is left out and counted; so is a contradiction whose two
 data are not in the two findings it names. None counts until a person says so.
@@ -13,9 +13,10 @@ import bisect
 import dataclasses
 import math
 import re
+import unicodedata
 
 from meetingtool import texts
-from meetingtool.memory import records
+from meetingtool.memory import numbers, records
 from meetingtool.reading import gemini
 from meetingtool.review import proposal
 from meetingtool.summary import providers, qa, writer
@@ -23,11 +24,12 @@ from meetingtool.summary import providers, qa, writer
 MOST = 40
 MAX_OUTPUT_TOKENS = 16_000
 KNOWN_CHARS = 60_000  # of the findings sent to be compared: some 400
-QUOTE_WORDS = 4
+QUOTE_WORDS, QUOTE_MOST = 4, 60  # the request asks for 4 to 30
 QUESTION_CHARS = 200
 VALUE_CHARS = 80
 REPLY_SECONDS = 600  # an answer later than this is of something else
 SAID_CHARS = 600
+SPEAKER_CHARS = 120
 
 ROLE = """You are building the memory of a project for a consultancy. From one meeting you choose what the project has to
 remember months later, so that nobody has to look for it again. A person will review each item before it counts."""
@@ -70,99 +72,143 @@ class Found:
     uncompared: int = 0  # findings of the project that did not fit in the request
 
 
-# ── Numbers said in Spanish words ─────────────────────────────────────────────
-
-_VALUES = {word: value for value, word in enumerate(
-    "un dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete "
-    "dieciocho diecinueve veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete "
-    "veintiocho veintinueve".split(), start=1)} | {"uno": 1, "una": 1, "veintiun": 21, "cien": 100, "ciento": 100} | {
-    word: value * 10 for value, word in enumerate(
-        "treinta cuarenta cincuenta sesenta setenta ochenta noventa".split(), start=3)}
-for _value, _stem in enumerate("doscient trescient cuatrocient quinient seiscient setecient ochocient novecient".split(), 2):
-    _VALUES |= {_stem + "os": _value * 100, _stem + "as": _value * 100}
-
-
-def spoken_numbers(text):
-    """The numbers a text says in Spanish words ("quince mil" is 15000, "dos
-    millones y medio" 2500000). One alone is not a figure: it is an article."""
-    found, total, part, last, joined = set(), 0, 0, 0, False
-
-    def close():
-        nonlocal total, part, last, joined
-        if total + part > 1:
-            found.add(qa.Decimal(total + part))
-        total, part, last, joined = 0, 0, 0, False
-
-    for word in [*qa.plain_words(text), ""]:
-        value = _VALUES.get(word)
-        if value is not None:
-            if part and not (last >= 100 and value < 100 or 30 <= last < 100 and joined and value < 10):
-                close()
-            part, last, joined = part + value, value, False
-        elif word == "mil":
-            if total % 1_000_000:
-                thousands, part = part, 0
-                close()
-                part = thousands
-            total, part, last, joined = total + (part or 1) * 1000, 0, 0, False
-        elif word in ("millon", "millones"):
-            total, part, last, joined = (total + (part or 1)) * 1_000_000, 0, 0, False
-        elif word == "y" and total + part:
-            joined = True
-        elif word == "medio" and joined and total and not part:
-            total += 500_000 if total % 1_000_000 == 0 else 500
-            close()
-        else:
-            close()
-    return found
-
-
-def _source(*said):
-    """What some texts give, to check another against it (proposal._supported), with the numbers said in words too."""
-    source = proposal._supported(*said)
-    return dataclasses.replace(source, figures=source.figures | {
-        number for text in said for number in spoken_numbers(text)})
-
-
 # ── Where the words were said ─────────────────────────────────────────────────
 
+_NEGATIONS = {"no", "nunca", "jamas", "tampoco", "ni", "sin", "nadie", "ningun", "ninguna", "ninguno", "nada", "not", "never",
+              "nor", "neither", "without", "nobody", "none", "cannot", "don", "doesn", "didn", "won", "isn", "aren", "shouldn"}
+_BESIDE = 4  # words before a fragment where a negation of it may be
+_ASIDE = 3  # what another person says in the middle ("ajá") does not cut what one is saying
+
+
+def _words(text):
+    """[(word as it is compared, where it begins, where it ends)] of a text."""
+    return [(plain, one.start(), one.end()) for one in re.finditer(r"\w+", text) for plain in qa.plain_words(one.group())]
+
+
+def _in_order(wanted, words):
+    """How many words of `wanted` are in `words` in the same order: the
+    length of the longest common subsequence, with an integer as a row of bits."""
+    places = {}
+    for at, word in enumerate(wanted):
+        places[word] = places.get(word, 0) | 1 << at
+    full = row = (1 << len(wanted)) - 1
+    for word in words:
+        hits = row & places.get(word, 0)
+        if hits:
+            row = (row + hits | row - hits) & full
+    return len(wanted) - row.bit_count()
+
+
+def _aligned(wanted, words, need, stretch):
+    """The places in `words` of the most words of `wanted` that are there in
+    the same order, within `stretch` words, or None if they are fewer than
+    `need`: the shortest of the first stretches that have them."""
+    firsts, best, limit = set(wanted[:len(wanted) - need + 1]), None, len(words)
+    for begin, word in enumerate(words):
+        if begin >= limit:
+            break
+        if word not in firsts:
+            continue
+        there = words[begin:begin + stretch]
+        if _in_order(wanted, there) < max(need, len(best or ())):
+            continue
+        rows = [[0] * (len(there) + 1)]
+        for want in wanted:
+            row = [0]
+            for index, said in enumerate(there):
+                row.append(rows[-1][index] + 1 if want == said else max(rows[-1][index + 1], row[index]))
+            rows.append(row)
+        limit = min(limit, begin + stretch)
+        found, at = [], len(there)
+        while at and rows[-1][at - 1] == rows[-1][at]:
+            at -= 1
+        for row in range(len(wanted), 0, -1):
+            if at and rows[row][at] != rows[row - 1][at]:
+                while rows[row][at - 1] == rows[row][at]:
+                    at -= 1
+                at -= 1
+                found.append(begin + at)
+        found.reverse()
+        if best is None or (len(found), best[-1] - best[0]) > (len(best), found[-1] - found[0]):
+            best = found
+    return best
+
+
 class Said:
-    """The transcript, to find in it the words a model copied."""
+    """The transcript, to find in it the words a model copied. What is kept
+    is what the transcript says there, never the model's copy."""
 
     def __init__(self, turns):
-        self.turns = turns
-        self.words = [qa.plain_words(text) for _, _, text in turns]
-        self.sets = [set(words) for words in self.words]
+        self.turns = [(start, records.one_line(speaker, SPEAKER_CHARS), unicodedata.normalize("NFC", text)) for start, speaker, text in turns]
+        self.words = [_words(text) for _, _, text in self.turns]
+        self.sets = [{word for word, _, _ in words} for words in self.words]
 
-    def find(self, quote, near):
-        """The position of the turn where that was said, the nearest to a
-        second of the meeting, or None. Teams cuts what one person says into
-        several turns: the words may go on in the next two."""
-        wanted = qa.plain_words(quote)
-        need = math.ceil(qa.QUOTE_MATCH * len(wanted))
-        order = sorted(range(len(self.turns)), key=lambda at: abs(self.turns[at][0] - near))
-        for span in (1, 2, 3):
+    def _going_on(self, at, span):
+        """The `span` turns where one person goes on speaking from a turn, or None if they do not."""
+        found, other = [at], at + 1
+        while len(found) < span and other < len(self.turns):
+            if self.turns[other][1] == self.turns[at][1]:
+                found.append(other)
+            elif len(self.words[other]) > _ASIDE or other - found[-1] > 1:
+                break
+            other += 1
+        return found if len(found) == span else None
+
+    def _literal(self, there, places):
+        """What those turns say from the first to the last of those places,
+        with the negation said just before, if there is one."""
+        every = [(at, *word) for at in there for word in self.words[at]]
+        first, last = places[0], places[-1]
+        for before in range(max(0, first - _BESIDE), first):
+            if every[before][0] == every[first][0] and every[before][1] in _NEGATIONS:
+                first = before
+                break
+        parts = []
+        for at in there:
+            words = [word for word in every[first:last + 1] if word[0] == at]
+            if words:
+                text = self.turns[at][2]
+                start, end = words[0][2], words[-1][3]
+                start -= text[:start].endswith(("¿", "¡"))
+                end += text[end:end + 1] in ("?", "!", ".")
+                parts.append(text[start:end])
+        return every[first][0], records.one_line(" ".join(parts), SAID_CHARS)
+
+    def _search(self, wanted, order, need, spans=(1, 2, 3)):
+        for span in spans:
             for at in order:
-                there = [other for other in range(at, min(at + span, len(self.turns)))
-                         if self.turns[other][1] == self.turns[at][1]]
-                if len(there) < span:
+                there = self._going_on(at, span)
+                known = set().union(*(self.sets[one] for one in there)) if there else ()
+                if sum(word in known for word in wanted) < need:
                     continue
-                known = set().union(*(self.sets[other] for other in there))
-                if sum(word in known for word in wanted) >= need and qa.in_order(
-                        wanted, [word for other in there for word in self.words[other]], need,
-                        len(wanted) + max(4, len(wanted) // 2)):
-                    return at
+                places = _aligned(wanted, [word for one in there for word, _, _ in self.words[one]], need,
+                                  len(wanted) + max(4, len(wanted) // 2))
+                if places:
+                    return self._literal(there, places)
         return None
 
+    def find(self, quote, near):
+        """(the turn where that was said, the words said there), the nearest
+        to a second of the meeting, or None. A copy may leave out or change a
+        word, but not a number, nor whether something is denied. Teams cuts
+        what one person says into several turns: the words may go on."""
+        wanted = qa.plain_words(quote)
+        found = self._search(wanted, sorted(range(len(self.turns)), key=lambda at: abs(self.turns[at][0] - near)),
+                             max(1, math.ceil(qa.QUOTE_MATCH * len(wanted))))
+        if found is None:
+            return None
+        said = qa.plain_words(found[1])
+        denied = bool(_NEGATIONS & set(said)) == bool(_NEGATIONS & set(wanted)) or set(wanted) <= set(said)
+        return found if denied and not any(numbers.Source(found[1]).lacks(quote, one) for one in ("es", "en")) else None
+
     def answer(self, reply, after, near):
-        """The position of the turn of another person that says exactly that
-        soon after the turn `after`, or None."""
-        wanted = " ".join(qa.plain_words(reply))
+        """(the turn, its words) where another person says all of that soon after the turn `after`, or None."""
+        wanted = qa.plain_words(reply)
         start, speaker, _ = self.turns[after]
         last = bisect.bisect_right([turn[0] for turn in self.turns], start + REPLY_SECONDS)
-        found = [at for at in range(after + 1, last) if (not speaker or self.turns[at][1] != speaker)
-                 and wanted and f" {wanted} " in f" {' '.join(self.words[at])} "]
-        return min(found, key=lambda at: abs(self.turns[at][0] - near)) if found else None
+        order = sorted((at for at in range(after + 1, last) if not speaker or self.turns[at][1] != speaker),
+                       key=lambda at: abs(self.turns[at][0] - near))
+        return self._search(wanted, order, len(wanted)) if 0 < len(wanted) <= QUOTE_MOST else None
 
 
 # ── The request ───────────────────────────────────────────────────────────────
@@ -206,13 +252,12 @@ def _fields(item, *names):
     return [records.one_line(value, SAID_CHARS) for value in found]
 
 
-def _invented(text, source, known):
+def _invented(text, source, known, language):
     """What a text gives and its source does not: figures, dates, times and addresses."""
-    return (proposal._unsupported(text, source) + proposal._other_times(text, known)
-            + [link for link in proposal._links(text) if link not in known])
+    return source.lacks(text, language) + [link for link in proposal._links(text) if link not in known]
 
 
-def _finding(item, said, source, known, report):
+def _finding(item, said, source, known, report, language):
     """One item of the answer as it is kept, or why it is not: a texts.Message."""
     found = _fields(item, "kind", "text", "quote", "minute", "reply", "reply_minute", "frame", "line") \
         if isinstance(item, dict) else None
@@ -222,25 +267,35 @@ def _finding(item, said, source, known, report):
     if len(text) > records.TEXT_CHARS or writer.FRAME_LIKE.search(text):
         return texts.Message("memory.answer.shape")
     near = qa.parse_clock(minute) or 0
-    at = said.find(quote, near) if len(qa.plain_words(quote)) >= QUOTE_WORDS else None
-    if at is None:
+    where = said.find(quote, near) if QUOTE_WORDS <= len(qa.plain_words(quote)) <= QUOTE_MOST else None
+    if where is None:
         return texts.Message("memory.answer.quote", quote=quote[:80])
-    invented = _invented(text, source, known)
+    invented = _invented(text, source, known, language)
     if invented:
         return texts.Message("memory.answer.figure", figures=", ".join(invented[:5]))
+    at, quote = where
     second, speaker, _ = said.turns[at]
     replied = said.answer(reply, at, qa.parse_clock(reply_minute) or near) if reply else None
+    answered = None if replied is None else {
+        "quote": replied[1], "second": int(said.turns[replied[0]][0]), "speaker": said.turns[replied[0]][1]}
     frame = frame.strip("[]")
     return {"kind": kind, "text": text, "quote": quote, "second": int(second), "speaker": speaker,
-            "reply": None if replied is None else {"quote": reply, "second": int(said.turns[replied][0]),
-                                                   "speaker": said.turns[replied][1]},
+            # a reply the model gave and nobody said so is not one, and the page does not say that there was none
+            "reply": answered, "reply_unsure": bool(reply) and answered is None,
             "frame": frame if f"[{frame}]" in report and writer.FRAME_REF.fullmatch(f"[{frame}]") else "",
             # worked out here, for the person: what the finding says and the words quoted do not
-            "unquoted": proposal._unsupported(text, _source(quote, reply if replied is not None else ""))[:10],
+            "unquoted": numbers.Source(quote, answered["quote"] if answered else "").lacks(text, language)[:10],
             "line": records.line_of(report, text, line)}
 
 
-def _conflict(entry, finding, known):
+def _names(question, *values):
+    """True if a question gives away one of the data it asks about."""
+    figures = numbers.Source()
+    return any(records.holds(value, question) for value in values) or any(
+        set(figures.lacks(question, one)) - set(numbers.Source(*values).lacks(question, one)) for one in ("es", "en"))
+
+
+def _conflict(entry, finding, known, source, language):
     """A contradiction of the answer, or None if its two data are not in the two findings."""
     found = _fields(entry, "known", "question", "here", "there") if isinstance(entry, dict) else None
     other = known.get(found[0]) if found else None
@@ -251,6 +306,8 @@ def _conflict(entry, finding, known):
             or records.same(here) == records.same(there) or not records.holds(here, finding["text"])
             or not records.holds(there, other["text"]) or proposal._links(question) or writer.FRAME_LIKE.search(question)):
         return None
+    if _names(question, here, there) or source.lacks(question, language):  # shown where one of the data must not be
+        question = texts.Message("memory.which_one").text(language)
     return finding, other["id"], question, here, there
 
 
@@ -264,28 +321,29 @@ def check_answer(answer, turns, report, known, language, final=True):
     if not isinstance(items, list):
         raise qa.QAError("memory.answer.no_list")
     material = "\n".join([report, *(text for _, _, text in turns)])
-    said, source = Said(turns), _source(report, *(text for _, _, text in turns))
+    said, source = Said(turns), numbers.Source(material)
     by_key = dict(known)
     there = {(one["kind"], records.same(one["text"])) for one in by_key.values()}
-    found, wrong = Found([], []), []
+    found, wrong, repeated = Found([], []), [], 0
     for item in items[:MOST]:
-        finding = _finding(item, said, source, material, report)
+        finding = _finding(item, said, source, material, report, language)
         if isinstance(finding, texts.Message):
             wrong.append(finding)
             continue
         if (finding["kind"], records.same(finding["text"])) in there:
+            repeated += 1
             continue
         there.add((finding["kind"], records.same(finding["text"])))
         found.findings.append(finding)
         entries, named = item.get("contradicts") or [], set()
         for entry in entries if isinstance(entries, list) else [None]:
-            conflict = _conflict(entry, finding, by_key)
+            conflict = _conflict(entry, finding, by_key, source, language)
             if conflict is None:
                 found.left_out += 1
             elif conflict[1] not in named:
                 named.add(conflict[1])
                 found.conflicts.append(conflict)
-    if wrong and (not found.findings or not final and len(wrong) * 2 > len(items[:MOST])):
+    if wrong and (not (found.findings or repeated) or not final and len(wrong) * 2 > len(items[:MOST])):
         raise qa.QAError("memory.answer.unsupported", count=len(wrong),
                          reasons=texts.Joined(wrong[:qa.REFUSALS_NAMED], "; "))
     found.left_out += len(wrong) + max(0, len(items) - MOST)

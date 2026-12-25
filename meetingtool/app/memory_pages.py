@@ -5,7 +5,7 @@ from urllib.parse import quote, urlencode
 
 from meetingtool.app import memory as logic
 from meetingtool.app import review_pages
-from meetingtool.app.pages import e, layout_page
+from meetingtool.app.pages import _known, e, layout_page
 from meetingtool.app.review_pages import _hidden, _ids, _page, _post
 from meetingtool.memory import records
 from meetingtool.summary import qa
@@ -66,7 +66,8 @@ def meeting_cell(view, project, record, made, memory):
     """What the project's table says of a meeting's findings."""
     if memory is None:
         return "—"
-    found = [one for one in memory.of_meeting(record["id"]) if memory.states()[one["id"]] not in records.ENDED]
+    states = memory.states()
+    found = [one for one in memory.of_meeting(record["id"]) if states[one["id"]] not in records.ENDED]
     where = address(project, "m", record["id"], "findings")
     if not found and not memory.searched(record["id"]):
         return f"<a href=\"{where}\">{view.t('app.findings.search')}</a>" if made else "—"
@@ -107,6 +108,8 @@ def _quote(view, one):
     if reply:
         who = f"{e(reply['speaker'])}, " if reply["speaker"] else ""
         after = f"{who}{qa.minute(reply['second'])}: «{e(reply['quote'])}»"
+    elif one.get("reply_unsure"):
+        after = f"<span class=\"hint\">{view.t('app.finding.reply_unsure')}</span>"
     else:  # said of what somebody asked for, or asked
         after = f"<span class=\"hint\">{view.t('app.finding.no_reply')}</span>" if one["kind"] in ("requirement", "question") else ""
     apart = (f"<p class=\"hint\">{view.t('app.finding.unquoted', figures=', '.join(one['unquoted']))}</p>"
@@ -114,10 +117,10 @@ def _quote(view, one):
     return f"<p>«{e(one['quote'])}» {after}</p>{apart}"
 
 
-def _against(view, memory, one):
-    """What other finding says something else, for each contradiction nobody settled."""
+def _against(view, memory, one, opened):
+    """What other finding says something else, for each contradiction nobody settled (`opened`)."""
     said = ""
-    for conflict in memory.open_conflicts():
+    for conflict in opened:
         sides = {side["finding"]: side for side in conflict["sides"]}
         if one["id"] not in sides:
             continue
@@ -146,7 +149,7 @@ def _text_box(view, one, name="text"):
 # ── After a meeting: what to review ───────────────────────────────────────────
 
 def _review_form(view, meeting, memory, pending):
-    rows = ""
+    rows, opened = "", memory.open_conflicts()
     for one in pending:
         name = one["id"]
         choices = "".join(
@@ -154,7 +157,7 @@ def _review_form(view, meeting, memory, pending):
             f"{view.t(CHOICE_KEYS[value])}</label>" for value in records.CHOICES[one["kind"]])
         rows += (f"<div class=\"finding\" role=\"group\" aria-label=\"{e(one['text'])}\">{_head(view, one)}"
                  f"<p class=\"hint\">{_origin(view, one, meeting=False)}</p>"
-                 f"{_quote(view, one)}{_against(view, memory, one)}{_hidden(**{logic.SEEN + name: len(one['history'])})}"
+                 f"{_quote(view, one)}{_against(view, memory, one, opened)}{_hidden(**{logic.SEEN + name: records.seen(one)})}"
                  f"<div class=\"choices\">{choices}</div><details><summary>{view.t('app.finding.correct_text')}</summary>"
                  f"{_text_box(view, one, logic.WRITTEN + name)}</details></div>")
     return (f"<section class=\"card\" id=\"findings\"><h2>{view.t('app.findings.to_review', count=len(pending))}</h2>"
@@ -163,10 +166,23 @@ def _review_form(view, meeting, memory, pending):
             "<span class=\"message\" role=\"status\"></span></p></form></section>")
 
 
+def _cost(view, searches):
+    """What some searches cost, also what nobody knows whether it was billed."""
+    return _known(view, {name: sum(one.get(name, 0) for one in searches) for name in ("cost_usd", "unknown_usd")})
+
+
+def _failed(view, memory, meeting_id):
+    """What the searches that gave nothing cost."""
+    lost = [one for one in memory.searches if one["meeting"] == meeting_id and not one["done"]]
+    if not lost or not any(one["cost_usd"] or one.get("unknown_usd") for one in lost):
+        return ""
+    return f"<p class=\"hint\">{view.t('app.findings.failed_cost', cost=_cost(view, lost))}</p>"
+
+
 def _searched(view, search):
     """What the last search of a meeting left."""
     paid = (view.t("app.findings.with_chatgpt") if search["subscription"] else
-            view.t("app.findings.cost", cost=view.money(search["cost_usd"])))
+            view.t("app.findings.cost", cost=_cost(view, [search])))
     more = [_count(view, "app.findings.left_out_one", "app.findings.left_out", search["left_out"])] if search["left_out"] else []
     if search["uncompared"]:
         more.append(view.t("app.findings.uncompared", count=search["uncompared"]))
@@ -190,7 +206,7 @@ def meeting_block(view, meeting, memory):
     else:
         said = (f"<h2>{view.t('app.tab.findings')}</h2><p class=\"actions\"><a class=\"button secondary\" href=\"{where}\">"
                 f"{view.t('app.findings.search')}</a></p>")
-    return (f"<section class=\"card\">{said}{_searched(view, search) if search else ''}{_class_form(view, meeting)}</section>")
+    return (f"<section class=\"card\">{said}{_searched(view, search) if search else ''}{_failed(view, memory, identifier)}{_class_form(view, meeting)}</section>")
 
 
 def class_choices(view, chosen):
@@ -229,7 +245,7 @@ def meeting_page(view, meeting, memory, pays, cost):
                 f"{_hidden(agreed=logic.agreed(pays, cost))}<h2>{view.t('app.findings.search_here')}</h2>"
                 f"<p>{view.t('app.findings.search_hint')}</p>"
                 f"<p><b>{view.t('app.review.sent_to', company=pays['company'])}</b> {view.t('app.findings.sent')}</p>"
-                f"<p><b>{view.t('app.review.paid_with')}</b> {paid} <span class=\"hint\">{e(pays['label'])}</span></p>"
+                f"<p><b>{view.t('app.review.paid_with')}</b> {paid} <span class=\"hint\">{e(pays['label'])}</span></p>{_failed(view, memory, identifier)}"
                 f"<p class=\"actions\"><button type=\"submit\">{view.t('app.findings.search')}</button>"
                 f"<a class=\"button secondary\" href=\"{review_pages.address(meeting)}\">{view.t('app.review.cancel')}</a>"
                 "<span class=\"message\" role=\"status\"></span></p></form>")
@@ -245,7 +261,7 @@ def changed_block(view, project, memory, meeting_id=None):
         return ""
     said = ""
     for one in rows:
-        ids, now = _hidden(project=project["id"], finding=one["id"], seen=len(one["history"])), one["changed"]["now"]
+        ids, now = _hidden(project=project["id"], finding=one["id"], seen=records.seen(one)), one["changed"]["now"]
         long = len(now) > records.TEXT_CHARS
         line = view.t("app.changed.now", text=one["text"], now=now) if now else view.t("app.changed.gone", text=one["text"])
         first = "" if long else _post(view, "/api/finding/report", ids + _hidden(choice="update" if now else "discard"),
@@ -275,8 +291,8 @@ def _history(view, memory, one):
     return f"<p class=\"hint\">{said}</p>" if said else ""
 
 
-def _finding(view, project, memory, one, state, opened, frame):
-    ids = _hidden(project=project["id"], finding=one["id"], seen=len(one["history"]))
+def _finding(view, project, memory, one, state, opened, frame, conflicts):
+    ids = _hidden(project=project["id"], finding=one["id"], seen=records.seen(one))
     source, actions = one["source"], ""
     if source["type"] == "meeting":
         minute = qa.minute(one["second"])
@@ -301,7 +317,7 @@ def _finding(view, project, memory, one, state, opened, frame):
         actions += f"<a class=\"button secondary\" href=\"{address(project, 'conflicts')}\">{view.t('app.finding.see_conflict')}</a>"
     return (f"<div class=\"finding\" id=\"f-{one['id']}\">{_head(view, one, state)}<p class=\"hint\">{_origin(view, one)}</p>"
             f"<details{' open' if opened else ''}><summary>{view.t('app.finding.origin')}</summary>{_quote(view, one)}"
-            f"{_against(view, memory, one)}{_history(view, memory, one)}<div class=\"actions\">{actions}</div></details></div>")
+            f"{_against(view, memory, one, conflicts)}{_history(view, memory, one)}<div class=\"actions\">{actions}</div></details></div>")
 
 
 def _select(view, name, label, every, options, chosen):
@@ -331,19 +347,19 @@ def findings_page(view, project, meetings, memory, query, frames):
                + _select(view, "meeting", "app.col.meeting", "app.findings.all_meetings", list(named.items()), chosen["meeting"])
                + f"<button type=\"submit\" class=\"secondary\">{view.t('app.findings.filter')}</button></form>")
     ended = len(memory.findings) - len(live)
-    asked = any(chosen.values())
+    asked, conflicts = any(chosen.values()), memory.open_conflicts()
     rows = "".join(_finding(view, project, memory, one, states[one["id"]], len(shown) == 1 or one["id"] == query.get("open"),
-                            frames.get(one["id"])) for one in shown)
+                            frames.get(one["id"]), conflicts) for one in shown)
     empty = view.t("app.findings.no_match") if asked else view.t("app.findings.empty")
     matched = (f"<p class=\"hint\">{view.t('app.findings.matched', count=len(shown))} "
                f"<a href=\"{address(project, 'findings')}\">{view.t('app.findings.see_all')}</a></p>" if asked else "")
     kinds = "".join(f"<option value=\"{name}\">{view.t(key)}</option>" for name, key in KIND_KEYS.items())
-    added = "".join(f"<option value=\"{name}\">{view.t(STATE_KEYS[name])}</option>" for name in ("confirmed", "proposed", "open"))
+    added = "".join(f"<option value=\"{name}\">{view.t(STATE_KEYS[name])}</option>" for name in ("confirmed", "proposed"))
     add = (f"<details class=\"do\"><summary class=\"button secondary\">{view.t('app.findings.add')}</summary>"
            f"<form class=\"card\" data-api=\"/api/finding/add\">{_hidden(project=project['id'])}"
            f"<label>{view.t('app.finding.kind')} <select name=\"kind\" id=\"add-kind\">{kinds}</select></label>"
            f"<label>{view.t('app.finding.text')}<textarea name=\"text\" rows=\"2\" maxlength=\"{records.TEXT_CHARS}\" required>"
-           f"</textarea></label><label>{view.t('app.finding.state')} <select name=\"state\">{added}</select></label>"
+           f"</textarea></label><label class=\"add-state\">{view.t('app.finding.state')} <select name=\"state\">{added}</select></label>"
            f"<label>{view.t('app.finding.note')} <input name=\"note\" maxlength=\"{records.SOURCE_CHARS}\"></label>"
            f"<p class=\"actions\"><button type=\"submit\">{view.t('app.findings.save')}</button>"
            "<span class=\"message\" role=\"status\"></span></p></form></details>")
@@ -384,7 +400,7 @@ def conflicts_page(view, project, meetings, memory):
                    if any(states[finding["id"]] == "pending" for _, finding in sides) else "")
         note = f"<p class=\"hint\">{view.t('app.conflict.left', why=one['why'])}</p>" if one["why"] else ""
         cards += (f"<form class=\"card\" data-api=\"/api/conflict\">"
-                  f"{_hidden(project=project['id'], conflict=one['id'], seen=len(one['history']))}<h2>{e(one['question'])}</h2>"
+                  f"{_hidden(project=project['id'], conflict=one['id'], seen=memory.seen(one))}<h2>{e(one['question'])}</h2>"
                   f"<div class=\"pair\">{''.join(_side(view, *side) for side in sides)}</div>{waiting}{note}"
                   f"<p>{view.t('app.conflict.yours')}</p><label>{view.t('app.conflict.why')}"
                   f"<textarea name=\"why\" rows=\"2\" maxlength=\"{records.WHY_CHARS}\">{e(one['why'])}</textarea></label>"
@@ -403,7 +419,7 @@ def conflicts_page(view, project, meetings, memory):
         settled += (f"<div class=\"finding\"><b>{e(one['question'])}</b><p>{said}{' ' + e(one['why']) if one['why'] else ''}</p>"
                     f"<p class=\"hint\">{by}</p>"
                     + _post(view, "/api/conflict/reopen",
-                            _hidden(project=project["id"], conflict=one["id"], seen=len(one["history"])),
+                            _hidden(project=project["id"], conflict=one["id"], seen=memory.seen(one)),
                             view.say("app.conflict.undo"), "secondary") + "</div>")
     return _tab_page(view, project, meetings, memory, "conflicts", (
         (cards or f"<p class=\"empty\">{view.t('app.conflict.none')}</p>")
@@ -438,7 +454,7 @@ def document_page(view, project, meetings, memory, found):
     nothing = not found.count and not found.commercial
     made = "".join(
         f"<tr><td>{_day(view, one['utc'])}</td><td>{_count(view, 'app.findings.count_one', 'app.findings.count', one['count'])}</td>"
-        f"<td><button type=\"button\" class=\"secondary\" data-open=\"{e(project['id'])}/document/{one['id']}\">"
+        f"<td><button type=\"button\" class=\"secondary\" data-open=\"{e(project['id'])}/document/{e(one['id'])}\">"
         f"{view.t('app.version.open')}</button><span class=\"message\" role=\"status\"></span></td></tr>"
         for one in reversed(memory.documents))
     earlier = (f"<section class=\"card\"><h2>{view.t('app.document.earlier')}</h2><table class=\"list\"><tr>"
@@ -481,10 +497,10 @@ def images_hint(view, count):
             f"{view.t('app.images.used_hint')}</p>")
 
 
-def new_meeting_block(view):
+def new_meeting_block(view, company):
     """What the form of a new meeting says of the project's memory (sketch, screen 9)."""
     return (f"<fieldset><legend>{view.t('app.memory.title')}</legend><label><input type=\"checkbox\" name=\"findings\" "
-            f"value=\"yes\" checked> {view.t('app.findings.at_end')}</label><p class=\"hint\">{view.t('app.findings.at_end_hint')}</p>"
+            f"value=\"yes\" checked> {view.t('app.findings.at_end')}</label><p class=\"hint\">{view.t('app.findings.at_end_hint', company=company)}</p>"
             f"<p class=\"field\"><b>{view.t('app.class.title')}</b></p><div class=\"choices\">{class_choices(view, 'consulting')}</div>"
             f"<p class=\"hint\">{view.t('app.class.hint')}</p></fieldset>")
 

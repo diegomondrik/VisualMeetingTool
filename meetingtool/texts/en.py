@@ -961,7 +961,7 @@ TEXTS = {
         "without an answer."),
     "app.findings.at_end": "Look for findings when the report ends",
     "app.findings.at_end_hint": (
-        "It is one more request to the AI, with text only. With your own key it counts in the meeting's cap."),
+        "It is one more request to the AI, with text only, sent to {company}. With your own key it counts in the meeting's cap."),
     "app.findings.not_done": (
         "The report is complete, but the findings could not be looked for: {reason}. You can ask for it from the "
         "meeting."),
@@ -980,6 +980,7 @@ TEXTS = {
     "app.findings.searched": "They were looked for on {day}.",
     "app.findings.with_chatgpt": "With your ChatGPT subscription.",
     "app.findings.cost": "It cost {cost}.",
+    "app.findings.failed_cost": "Another search that did not serve cost {cost}.",
     "app.findings.left_out_one": "1 thing that could not be checked against what was said was left out.",
     "app.findings.left_out": "{count} things that could not be checked against what was said were left out.",
     "app.findings.uncompared": "The project has so many findings that {count} of the oldest ones were not compared.",
@@ -1040,6 +1041,7 @@ TEXTS = {
     "app.finding.added_by": "Added by hand by {who} on {day}",
     "app.finding.added": "Added by hand on {day}",
     "app.finding.no_reply": "There is no answer in the meeting.",
+    "app.finding.reply_unsure": "The AI pointed to an answer that could not be checked: look at the meeting.",
     "app.finding.unquoted": "That sentence does not say {figures}: check it in the meeting before you confirm.",
     "app.finding.somebody": "somebody",
     "app.finding.against": "It does not match {meeting}:",
@@ -1136,6 +1138,10 @@ TEXTS = {
     "memory.already_there": "the project already has a finding that says the same",
     "memory.conflict_ended": "that contradiction is no longer pending: reload the page",
     "memory.nothing_marked": "you did not mark or correct any",
+    "memory.which_one": "Which of the two is right?",
+    "memory.no_key": (
+        "looking for findings needs the {provider} key: save it in Settings, or"
+        " untick “Look for findings when the report ends”"),
     "memory.answer.shape": "a finding does not have the shape asked for",
     "memory.answer.quote": "nobody said «{quote}» in the meeting",
     "memory.answer.figure": "a finding says figures or dates that are not in the meeting: {figures}",
