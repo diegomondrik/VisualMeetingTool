@@ -532,8 +532,8 @@ TEXTS = {
     "app.payment.combined": "Google + my ChatGPT",
     "app.payment.combined.what": (
         "Your Google key reads the images and writes the question register. Your ChatGPT subscription writes "
-        "the summary."),
-    "app.payment.combined.cost": "You pay only for Google. The summary uses your plan's quota.",
+        "the summary and looks at the stretches that are reviewed."),
+    "app.payment.combined.cost": "You pay only for Google. The summary and the stretches use your plan's quota.",
     "app.payment.chatgpt": "ChatGPT only",
     "app.payment.chatgpt.what": (
         "Your subscription does everything: it reads the images and writes the summary or the register."),
@@ -806,7 +806,8 @@ TEXTS = {
     "app.reviews.ask": "Ask me every time",
     "app.reviews.ask_what": "The application says what is missing. It is sent only when you press the button.",
     "app.reviews.auto": "Look by itself at what it says is missing",
-    "app.reviews.auto_what": "At the end of each meeting, up to {most} stretches. With keys, up to the cap of the "
+    "app.reviews.auto_what": "At the end of each meeting, up to {most} stretches: it sends {company} the screens of those "
+                             "minutes, what was said in them and that part of the report. With keys, up to the cap of the "
                              "automatic reviews ({cap}); with ChatGPT, it uses your quota. You always accept the "
                              "change in the report. A meeting of “The conversation only” is never looked at "
                              "without your permission.",
@@ -869,6 +870,8 @@ TEXTS = {
     "app.review.says_nothing": "It says nothing about this.",
     "app.review.proposed": "Proposal",
     "app.review.source": "Where it comes from",
+    "app.review.read_there": "The AI read on that screen: “{text}”",
+    "app.review.only_screen": "Nobody said it in those minutes: {figures}. Check it on the screen before you accept.",
     "app.review.screen_at": "Screen at minute {minute}",
     "app.review.accept": "Accept",
     "app.review.discard": "Discard",
@@ -908,6 +911,8 @@ TEXTS = {
     "review.body_heading": "a line cannot begin with #: the report's headings are not changed here",
     "review.body_frame": "the text names an image this meeting does not have: leave the name in brackets as it "
                          "was, or delete it whole",
+    "review.other_terms": "who looks at it or what it can cost changed since you opened the page: open it again to see it "
+                          "before you accept",
     "review.bad_range": "write both minutes as in the transcript, for example 32:00 and 35:00, the first before "
                         "the second",
     "review.range_too_long": "those are too many minutes: up to {minutes} can be looked at in one go",
@@ -932,7 +937,7 @@ TEXTS = {
     "review.answer.format": "the review changes the format of the section, adds a heading or names an image",
     "review.answer.quote": "the review quotes words that were not said in that stretch: “{quote}”",
     "review.answer.no_source": "the review does not say where what it proposes comes from",
-    "review.answer.figure": "the review writes figures that were neither said nor read: {figures}",
-    "review.answer.date": "the review writes a date that was neither said nor read",
+    "review.answer.figure": "the review writes figures, dates or years that were neither said nor read: {figures}",
+    "review.answer.link": "the review adds a link that was not there",
     "qa.alert.unseen": "The answer relied on something shown on screen, and no image was left that shows it.",
 }

@@ -85,7 +85,7 @@ LABELS = {
     "es": {"questions": "Preguntas y respuestas", "knowledge": "Conocimiento del proyecto", "pending": "Pendientes",
            "number": "N.º", "question": "Pregunta", "minute": "Minuto", "status": "Estado", "deadline": "Plazo",
            "asked_by": "Planteó", "answer": "Respuesta", "agreement": "Acuerdo", "open": "Pendiente",
-           "earlier": "Antes se había dicho", "corrected": "{text} ({speaker}, {minute}); se corrigió en {corrected}.",
+           "earlier": "Antes se había dicho", "corrected": "«{text}» ({speaker}, {minute}); se corrigió en {corrected}.",
            "support": "Apoyo", "verbal": "sólo verbal", "screen": "con pantalla", "seen": "Lo visto en pantalla",
            "no_image": "sin imagen disponible.", "unseen": "no verificado: no se miró la pantalla.", "unknown": "no se sabe", "no_date": "sin fecha dicha", "to": "a",
            "no_answer": "nadie respondió en la reunión.", "none": "Nada de esto se dijo en la reunión.",
@@ -97,7 +97,7 @@ LABELS = {
     "en": {"questions": "Questions and answers", "knowledge": "Project knowledge", "pending": "Pending items",
            "number": "No.", "question": "Question", "minute": "Minute", "status": "Status", "deadline": "Deadline",
            "asked_by": "Raised by", "answer": "Answer", "agreement": "Agreement", "open": "Pending",
-           "earlier": "Said before", "corrected": "{text} ({speaker}, {minute}); corrected at {corrected}.",
+           "earlier": "Said before", "corrected": "“{text}” ({speaker}, {minute}); corrected at {corrected}.",
            "support": "Support", "verbal": "verbal only", "screen": "on screen", "seen": "Seen on screen",
            "no_image": "no image available.", "unseen": "not verified: the screen was not looked at.", "unknown": "unknown", "no_date": "no date said", "to": "to",
            "no_answer": "nobody answered in the meeting.", "none": "None of this was said in the meeting.",
@@ -142,8 +142,9 @@ FIELDS = """For each question:
 - "screen_quote": if "screen" is true, the words of the transcript that show it, copied word for word; else "".
 - "earlier": only if a datum of the answer was given first one way and corrected later in the meeting ("two
   warehouses" and, later, "no, three"): "answers" then says only the corrected datum, and "earlier" what had been
-  said before, {"text": the earlier datum in a few words, "speaker": who said it, "minute": when, "quote": 4 to 20
-  words of the transcript of that moment, copied word for word, "corrected": the minute when it was corrected}.
+  said before, {"speaker": who said it, "minute": when, "quote": 4 to 20 words of theirs of that moment that hold the
+  earlier datum, copied word for word, "corrected": the minute when it was corrected, "correction": 2 to 20 words of
+  the transcript of that other moment, copied word for word, that correct it}.
   Otherwise null. A detail that is added, or two people who disagree and settle nothing, is not a correction.
 
 Never write a date that was not said in the transcript, and never turn relative words ("next week") into a date;
@@ -479,6 +480,7 @@ class Transcript:
     dates: frozenset
     years: frozenset = frozenset()
     figures: frozenset = frozenset()
+    voices: tuple = ()  # the words of each turn's speaker, in the turns' order
 
     @classmethod
     def read(cls, turns, text, date=None):
@@ -499,7 +501,16 @@ class Transcript:
         figures |= fractions(clockless)
         figures |= words_numbers(clockless)
         return cls(words, speakers, max(start for start, _, _ in turns), frozenset(dates), frozenset(years),
-                   frozenset(figures))
+                   frozenset(figures), tuple(frozenset(plain_words(speaker)) for _, speaker, _ in turns))
+
+    def of(self, name):
+        """The same transcript with only what that person said; whole if it
+        does not say who speaks."""
+        if not self.speakers:
+            return self
+        words = frozenset(plain_words(name))
+        return dataclasses.replace(self, turns=tuple(
+            turn for turn, voice in zip(self.turns, self.voices) if words and words <= voice))
 
     def says(self, fragment, start, end, exact=False):
         """True if fragment was said in the turns that began between start and
@@ -585,27 +596,32 @@ def _check_language(text, what, language):
         raise QAError(error.message) from None
 
 
-EARLIER_WORDS, EARLIER_CHARS = 4, 200
+EARLIER_WORDS, EARLIER_CHARS, CORRECTION_WORDS = 4, 200, 2
 
 
 def check_earlier(item, transcript):
     """What had been said before the answer was corrected, or None: also when
-    it does not hold (who, when or the words copied). It is an extra: the
-    question is not refused for it, and nothing unproven is written."""
+    it does not hold. What the register shows are the words copied, which that
+    person has to have said then, and something has to have been said when it
+    was corrected. It is an extra: the question is not refused for it, and
+    nothing unproven is written."""
     if not isinstance(item, dict):
         return None
     where = texts.Message("qa.where.seen")
     try:
-        said = {key: _string(item, key, where) for key in ("text", "speaker", "minute", "quote", "corrected")}
-        _check_text(said["text"], where, transcript)
+        said = {key: _string(item, key, where) for key in ("speaker", "minute", "quote", "corrected",
+                                                              "correction")}
+        _check_text(said["quote"], where, transcript)
     except QAError:
         return None
     first, then = parse_clock(said["minute"]), parse_clock(said["corrected"])
-    if not (said["text"] and len(said["text"]) <= EARLIER_CHARS and first is not None and then is not None
-            and first <= then <= transcript.last + END_SLACK and said["speaker"] and transcript.spoke(said["speaker"])
-            and len(plain_words(said["quote"])) >= EARLIER_WORDS and transcript.says(said["quote"], first, first)):
+    if not (len(said["quote"]) <= EARLIER_CHARS and first is not None and then is not None and first <= then
+            and said["speaker"] and len(plain_words(said["quote"])) >= EARLIER_WORDS
+            and transcript.of(said["speaker"]).says(said["quote"], first, first, exact=True)
+            and len(plain_words(said["correction"])) >= CORRECTION_WORDS
+            and transcript.says(said["correction"], then, then, exact=True)):
         return None
-    return {"text": said["text"], "speaker": said["speaker"], "minute": first, "corrected": then}
+    return {"text": said["quote"], "speaker": said["speaker"], "minute": first, "corrected": then}
 
 
 def check_question(item, number, transcript, window):
@@ -847,6 +863,22 @@ def _line(text):
 
 def _cell(text):
     return _line(text).replace("|", "/")
+
+
+def remembered(markdown, language):
+    """(summary, key points) of a register for its project, from its text:
+    also after a person corrected it (WI-3.0.0-6)."""
+    labels = LABELS[language]
+
+    def said(label):
+        return re.findall(rf"^- \*\*{re.escape(label)}:\*\*[ \t]+(\S.*)$", markdown, re.MULTILINE)
+
+    questions = re.findall(r"^### [^·\n]+ · (\S.*)$", markdown, re.MULTILINE)
+    statuses = [status.strip().casefold() for status in said(labels["status"])]
+    counts = [f"{statuses.count(labels['statuses'][status].casefold())} {labels['statuses'][status].lower()}"
+              for status in STATUSES]
+    return (f"{labels['questions']}: {len(questions)} ({', '.join(counts)}).",
+            [point.strip() for point in (said(labels["agreement"]) or questions)][:8])
 
 
 def render(questions, knowledge, seen, language, conversation_only=False):
@@ -1137,11 +1169,7 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
         for q in questions if q.screen and q.id not in seen][:writer.MOST_ALERTS])
     meeting_id = ""
     if project:
-        labels = LABELS[language]
-        counts = [f"{sum(q.status == status for q in questions)} {labels['statuses'][status].lower()}"
-                  for status in STATUSES]
-        summary = f"{labels['questions']}: {len(questions)} ({', '.join(counts)})."
-        points = [q.agreement for q in questions if q.agreement][:8] or [q.question for q in questions][:8]
+        summary, points = remembered(markdown, language)
         try:
             added = (add_meeting or store.add_meeting)(
                 data_dir, project, title, date, meeting_type=meeting_type or "", recording=recording or "",

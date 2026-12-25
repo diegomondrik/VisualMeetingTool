@@ -313,7 +313,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   self._models(), self._payment(),
                                                   company.caps(data_dir), self._month(view),
                                                   company.caps_problem(data_dir),
-                                                  (company.reviews_mode(data_dir), reviews.MOST_AUTOMATIC)))
+                                                  (company.reviews_mode(data_dir), reviews.MOST_AUTOMATIC,
+                                                   reviews.way_to_pay(data_dir)["company"])))
         if path == "/" + EXAMPLE_NAME:
             name = view.say("app.template.example_file")
             return self._send(200, app.example_template(), DOCX_TYPE,
@@ -392,10 +393,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ReviewError("review.needs_question")
                 return self._html(review_pages.moments_page(view, meeting, question, reviews.moments(meeting, question)))
             asked, turns, pays = reviews.choose(meeting, query), meeting.turns, reviews.way_to_pay(self.app.data_dir)
+            cost, agreed = (reviews.most_cost(pays, meeting, asked, turns),
+                            reviews.agreed(self.app.data_dir, meeting, asked, turns))
             return self._html(review_pages.confirm_page(
                 view, meeting, asked, versions.sections(meeting.text), reviews.said_at(turns, asked.second), pays,
-                0.0 if pays["chatgpt"] else reviews.most_cost(pays, asked, turns),
-                media.video(meeting.record)["state"] in ("there", "changed")))
+                cost, agreed, media.video(meeting.record)["state"] in ("there", "changed")))
         if parts[0] == "review" and len(parts) in (2, 3):
             review, image = reviews.review_of(meeting, parts[1]), proposal.image(meeting.folder, parts[1])
             if len(parts) == 2:

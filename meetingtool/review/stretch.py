@@ -61,22 +61,29 @@ def _open(path):
 
 
 def _samples(path, start, end, step=STEP):
-    """(second of the video, frame) every `step` seconds from start to end."""
+    """(second of the video, frame) every `step` seconds from start to end:
+    what was on at that second, also when its frame came long before (a
+    recording may hold one only when something changes)."""
     container = _open(path)
     try:
         stream = container.streams.video[0]
         stream.thread_type = "AUTO"
         container.seek(int(max(0.0, start) / stream.time_base), stream=stream, backward=True)
-        due = start
+        due, held, second = start, None, 0.0
         for frame in container.decode(stream):
             if frame.pts is None:
                 continue
             second = float(frame.pts * stream.time_base)
-            if second > end:
+            while held is not None and due <= end and due < second - 1e-3:
+                yield due, held
+                due += step
+            if due > end:
                 return
-            if second + 1e-3 >= due:
-                due = max(due + step, second + step / 2)
-                yield second, frame
+            held = frame
+        last = max(second, (container.duration or 0) / av.time_base)
+        while held is not None and due <= min(end, last):
+            yield due, held
+            due += step
     except av.error.FFmpegError as error:
         raise extract.FramesError("frames.cannot_decode", path=str(path), detail=texts.External(str(error))) from error
     finally:
@@ -85,7 +92,7 @@ def _samples(path, start, end, step=STEP):
 
 def image_at(path, second):
     """The JPEG of what the video shows at a second of it, or None after its end."""
-    for _, frame in _samples(path, max(0.0, second), second + 5):
+    for _, frame in _samples(path, max(0.0, second), second):
         return extract._jpeg(frame.to_ndarray(format="rgb24"))
     return None
 
@@ -128,13 +135,14 @@ def changed(seconds, greys):
 def screens(path, start, end, offset=0):
     """The screens of the meeting from `start` to `end` that differ, as Screen."""
     first, last = max(0.0, start + offset), end + offset
-    seconds, greys = [], []
+    seconds, greys, before = [], [], None
     for second, frame in _samples(path, first, last):
         seconds.append(second)
-        greys.append(_grey(frame))
+        greys.append(greys[-1] if frame is before else _grey(frame))
+        before = frame
     if not greys:
         return []
-    wanted = [seconds[at] for at in changed(seconds, greys)]
+    wanted = {seconds[at] for at in changed(seconds, greys)}
     found = []
     for second, frame in _samples(path, first, last):
         if second in wanted:

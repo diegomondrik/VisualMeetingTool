@@ -3,10 +3,12 @@
 The current version is, as always, summary.md and summary.docx in the
 meeting's folder. The ones before are copies in its `versions` folder, vN.md
 and vN.docx, and versions.json says what each one was. A new version is built
-whole apart and then put in place: if anything fails, the one there stays.
+whole apart and then put in place: if anything fails, or the process dies, the
+one there stays (settle).
 Making it uses no AI.
 """
 
+import contextlib
 import dataclasses
 import datetime
 import hashlib
@@ -24,6 +26,7 @@ from meetingtool.summary import writer
 
 DIR = "versions"
 RECORD = "versions.json"
+SAVING = "saving.json"  # while a version is being put in place
 KINDS = ("original", "edit", "review")
 BODY_LIMIT = 100_000
 _BUILDING = "building-"
@@ -136,23 +139,66 @@ def word_of(folder, number):
     return path if path.is_file() else None
 
 
-def _bring_images(text, before, folder, building):
+def _bring_images(text, folder, building):
     """The frames `text` names, for the Word: the ones kept in the meeting's
-    folder and, for those the person deleted, the copy the current Word has."""
+    folder and, for those the person deleted, the copy a Word of the meeting
+    has, the current one first."""
     from meetingtool.report import document
 
-    names = list(dict.fromkeys(match.group(1) for match in document.FRAME_REF.finditer(text)))
     missing = []
-    for name in names:
+    for name in dict.fromkeys(match.group(1) for match in document.FRAME_REF.finditer(text)):
         if (folder / name).is_file():
             shutil.copyfile(folder / name, building / name)
         else:
             missing.append(name)
-    if missing:
-        held = document.embedded_frames(folder / document.OUTPUT_NAME, before)
-        for name in missing:
-            if name in held:
-                (building / name).write_bytes(held[name])
+    words = [folder / document.OUTPUT_NAME,
+             *(folder / DIR / f"v{row['n']}.docx" for row in reversed(listed(folder)))] if missing else []
+    for word in words:
+        held = document.embedded_frames(word) if missing and word.is_file() else {}
+        for name in [name for name in missing if name in held]:
+            (building / name).write_bytes(held[name])
+            missing.remove(name)
+
+
+def settle(folder):
+    """Undo a saving that did not end (a failure, or a process that died): the
+    report goes back to the version there was, unless it was written down as
+    made. SAVING says what was being put in place. A file somebody changed
+    after that stays, and the copy of the version is kept next to it."""
+    from meetingtool.report.document import OUTPUT_NAME
+
+    folder = Path(folder)
+    kept = folder / DIR
+    note = kept / SAVING
+    try:
+        doing = json.loads(note.read_text(encoding="utf-8"))
+        number, made = doing["n"], {name: doing[name] for name in (OUTPUT_NAME, writer.OUTPUT_NAME)}
+        image = doing["image"]
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError, KeyError, TypeError):
+        raise ReviewError("review.versions_unreadable", path=str(note)) from None
+    if number == len(listed(folder)):
+        failed = None
+        for name, suffix in ((OUTPUT_NAME, "docx"), (writer.OUTPUT_NAME, "md")):
+            current, before = folder / name, kept / f"v{number}.{suffix}"
+            try:
+                now = _digest(current)
+                if now == made[name] and before.is_file():
+                    disk.replace(before, current)
+                elif now == made[name] and suffix == "docx":
+                    current.unlink()  # there was none
+                elif before.is_file() and now == _digest(before):
+                    before.unlink()
+                elif before.is_file():
+                    disk.replace(before, kept / f"v{number}-{_digest(before)[:8]}.{suffix}")
+            except OSError as error:  # one that is open does not stop the other
+                failed = error
+        if failed is not None:
+            raise failed
+        if isinstance(image, str) and writer.FRAME_REF.fullmatch(f"[{image}]"):
+            (folder / image).unlink(missing_ok=True)
+    note.unlink(missing_ok=True)
 
 
 def save(folder, text, kind, *, base, build, image=None, **about):
@@ -165,52 +211,62 @@ def save(folder, text, kind, *, base, build, image=None, **about):
     from meetingtool.report import document
 
     folder = Path(folder)
-    rows, before = listed(folder), read(folder)
+    try:
+        settle(folder)
+    except OSError:
+        raise ReviewError("review.close_word") from None
+    rows = listed(folder)
     if base != len(rows):
         raise ReviewError("review.another_version")
-    kept = folder / DIR
+    kept, number = folder / DIR, len(rows)
     kept.mkdir(exist_ok=True)
     for left in kept.glob(f"{_BUILDING}*"):  # by a process that died
         shutil.rmtree(left, ignore_errors=True)
     building = Path(tempfile.mkdtemp(prefix=_BUILDING, dir=kept))
     word, current = folder / document.OUTPUT_NAME, folder / writer.OUTPUT_NAME
-    number, placed = len(rows), []
     try:
         disk.write_text(building / writer.OUTPUT_NAME, text)
         if image is not None:
             (building / image[0]).write_bytes(image[1])
-        _bring_images(text, before, folder, building)
+        _bring_images(text, folder, building)
         build(building)
-        disk.write_bytes(kept / f"v{number}.md", current.read_bytes())
-        if word.is_file():
-            disk.write_bytes(kept / f"v{number}.docx", word.read_bytes())
-        if image is not None:
-            placed.append(folder / image[0])
-            shutil.copyfile(building / image[0], folder / image[0])
         made = building / document.OUTPUT_NAME
         rows = [*rows, {"n": number + 1, "kind": kind, "utc": store._now_utc(), "sha256": _digest(made)} | about]
+        disk.write_text(kept / SAVING, json.dumps({
+            "n": number, document.OUTPUT_NAME: _digest(made), "image": image[0] if image is not None else "",
+            writer.OUTPUT_NAME: _digest(building / writer.OUTPUT_NAME)}) + "\n")
         try:
-            os.replace(made, word)
-        except PermissionError:
-            raise ReviewError("review.close_word") from None
-        try:
+            disk.write_bytes(kept / f"v{number}.md", current.read_bytes())
+            if word.is_file():
+                disk.write_bytes(kept / f"v{number}.docx", word.read_bytes())
+            if image is not None:
+                shutil.copyfile(building / image[0], folder / image[0])
+            try:
+                os.replace(made, word)
+            except PermissionError:
+                raise ReviewError("review.close_word") from None
             disk.replace(building / writer.OUTPUT_NAME, current)
             disk.write_text(kept / RECORD, json.dumps({"versions": rows}, ensure_ascii=False, indent=2) + "\n")
         except BaseException:
-            disk.write_bytes(current, (kept / f"v{number}.md").read_bytes())
-            if (kept / f"v{number}.docx").is_file():
-                disk.write_bytes(word, (kept / f"v{number}.docx").read_bytes())
+            with contextlib.suppress(OSError, ReviewError):  # what cannot be undone now is when the meeting is next opened
+                settle(folder)
             raise
-    except BaseException:
-        for path in placed:
-            path.unlink(missing_ok=True)
-        raise
+        with contextlib.suppress(OSError):
+            (kept / SAVING).unlink()
     finally:
         shutil.rmtree(building, ignore_errors=True)
     return rows
 
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+# Every character that some reader takes as the end of a line, and those a Word or a file cannot hold.
+_BREAKS = re.compile("\r\n|[\r\x0b\x0c\x1c-\x1e\x85\u2028\u2029]")
+_NOT_TEXT = re.compile("[\x00-\x08\x0e-\x1b\x1f\x7f\ud800-\udfff\ufffe\uffff]")
+
+
+def clean(text):
+    """Text from outside with one kind of line end, so that every check sees
+    the lines the report will have, and nothing that cannot be saved."""
+    return _NOT_TEXT.sub("", _BREAKS.sub("\n", text))
 
 
 def check_body(body, section, known):
@@ -220,7 +276,7 @@ def check_body(body, section, known):
 
     if not isinstance(body, str) or len(body) > BODY_LIMIT:
         raise ReviewError("review.body_too_long", limit=BODY_LIMIT)
-    body = _CONTROL.sub("", body.replace("\r\n", "\n").replace("\r", "\n"))
+    body = clean(body)
     if any(line.lstrip().startswith("#") for line in body.split("\n")):
         raise ReviewError("review.body_heading")
     unknown = [name for name, *_ in document.FRAME_REF.findall(body) if name not in known]

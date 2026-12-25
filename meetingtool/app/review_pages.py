@@ -111,7 +111,7 @@ def moments_page(view, meeting, question, moments):
         + _minutes_form(view, meeting, question) + "</section>"))
 
 
-def confirm_page(view, meeting, asked, sections, turn, pays, cost, video_there):
+def confirm_page(view, meeting, asked, sections, turn, pays, cost, agreed, video_there):
     """What will be sent, to whom and how it is paid (sketch, screen 3)."""
     second, offset = asked.second, meeting.offset
     span = _range(view, asked.start, asked.end)
@@ -136,7 +136,7 @@ def confirm_page(view, meeting, asked, sections, turn, pays, cost, video_there):
     allow = (f"<label class=\"notice\"><input type=\"checkbox\" name=\"images\" value=\"yes\" required> "
              f"{view.t('app.review.allow_images')}</label>" if meeting.use == "conversation" else "")
     fields = _ids(meeting) + _hidden(**{"ask": asked.question, "from": qa.minute(asked.start), "to": qa.minute(asked.end),
-                                        "second": second, "alert": asked.alert})
+                                        "second": second, "alert": asked.alert, "agreed": agreed})
     return _page(view, meeting, view.say("app.review.confirm", range=span), (
         f"<section class=\"card\"><p><b>{view.t('app.review.asked', question=asked.question)}</b></p>{quoted}"
         f"<div class=\"summary bare\">{image}</div><p>{view.t('app.review.matches')}</p>"
@@ -196,6 +196,11 @@ def result_page(view, meeting, review, has_image, versions):
         who = f"{e(review['speaker'])}, " if review.get("speaker") else ""
         quoted = f"<blockquote>{who}{qa.minute(review.get('quote_second', review['second']))}: «{e(review['quote'])}»</blockquote>"
     note = f"<p>{e(review['note'])}</p>" if review.get("note") else ""
+    if review.get("screen_text"):
+        note += f"<p>{view.t('app.review.read_there', text=review['screen_text'])}</p>"
+    if review.get("only_screen"):
+        note += ("<div class=\"notice\"><b>"
+                 f"{view.t('app.review.only_screen', figures=', '.join(map(str, review['only_screen'])))}</b></div>")
     now = _text(view, review["before"]) if review["before"] else f"<p class=\"empty\">{view.t('app.review.says_nothing')}</p>"
     if review["state"] == "proposed":
         ids = _ids(meeting) + _hidden(review=review["id"])

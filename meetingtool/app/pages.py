@@ -41,7 +41,7 @@ _HEADING = re.compile(r"^(#{1,6})\s*(\S.*?)\s*#*\s*$")
 _BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _NUMBERED = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
-_SEPARATOR = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
+_SEPARATOR = re.compile(r"[\s:|-]+")
 _FRAME = re.compile(r"\[(frame_\d+_t(\d{2})-(\d{2})-(\d{2})\.jpg)\]")
 
 
@@ -733,7 +733,7 @@ def _chatgpt_block(view, payment):
     return f"<section class=\"card\"><h2>{view.t('app.chatgpt.title')}</h2>{said}{check}{notice}</section>"
 
 
-def _reviews_block(view, mode, cap, most):
+def _reviews_block(view, mode, cap, most, company):
     """What is done with what a report says it could not know (WI-3.0.0-6)."""
     ways = "".join(
         f"<label class=\"way\"><input type=\"radio\" name=\"reviews\" value=\"{value}\"{' checked' if value == mode else ''}>"
@@ -741,7 +741,7 @@ def _reviews_block(view, mode, cap, most):
         f"<span class=\"hint\">{what}</span></label>"
         for value, name, what in (
             ("ask", "app.reviews.ask", view.t("app.reviews.ask_what")),
-            ("auto", "app.reviews.auto", view.t("app.reviews.auto_what", cap=view.money(cap), most=most))))
+            ("auto", "app.reviews.auto", view.t("app.reviews.auto_what", cap=view.money(cap), most=most, company=company))))
     return (f"<section class=\"card\"><h2>{view.t('app.reviews.title')}</h2>"
             f"<form data-api=\"/api/reviews\" data-then=\"reload\">{ways}<button type=\"submit\">"
             f"{view.t('app.reviews.save')}</button><p class=\"message\" role=\"status\"></p></form></section>")
@@ -850,7 +850,7 @@ def _key_block(view, provider, length):
 
 
 def settings_page(view, key_lengths, company, template_info=None, template_problem="", shown=None,
-                  payment=None, caps=None, month=None, caps_problem=None, reviews=("ask", 3)):
+                  payment=None, caps=None, month=None, caps_problem=None, reviews=("ask", 3, "")):
     """`key_lengths` is each provider's saved key length (0 for none), by
     provider name; a number alone is Gemini's (as before amendment 1)."""
     if not isinstance(key_lengths, dict):
@@ -878,7 +878,7 @@ def settings_page(view, key_lengths, company, template_info=None, template_probl
             + _language_block(view) + _company_block(view, company)
             + _payment_block(view, way) + (_chatgpt_block(view, payment) if subscription else "")
             + _models_block(view, chosen, way, (shown or {}).get("lost")) + _found_block(view, (shown or {}).get("found"), way)
-            + _reviews_block(view, reviews[0], (caps or spending.CAPS)["reviews"], reviews[1])
+            + _reviews_block(view, reviews[0], (caps or spending.CAPS)["reviews"], *reviews[1:])
             + _caps_block(view, caps or spending.CAPS, caps_problem)
             + _month_block(view, caps or spending.CAPS, month or {"month": spending.this_month(), "projects": []})
             + f"<section class=\"card\"><h2>{view.t('app.key.title')}</h2>"

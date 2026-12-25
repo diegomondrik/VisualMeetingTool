@@ -235,7 +235,9 @@ def check_request(data, data_dir, uploads, meeting_types, languages, videos=None
     company.check_choices(data_dir)
     payment = company.payment(data_dir)
     chosen = {task: company.task_model(data_dir, task) for task in models.TASKS}
-    if uses_chatgpt(payment, kind) and not company.training_off(data_dir):
+    # Only a meeting whose screens are sent is looked at again without asking (WI-3.0.0-6).
+    auto = use == "screen" and company.reviews_mode(data_dir) == "auto"
+    if (uses_chatgpt(payment, kind) or auto and uses_chatgpt(payment, "review")) and not company.training_off(data_dir):
         raise JobError("app.request.training")
     max_cost = data.get("max_cost", company.caps(data_dir)["meeting"])
     if (isinstance(max_cost, bool) or not isinstance(max_cost, (int, float))
@@ -248,9 +250,7 @@ def check_request(data, data_dir, uploads, meeting_types, languages, videos=None
             "notes": notes,
             "notes_by": notes_by if notes is not None else "", "max_cost": float(max_cost), "models": chosen,
             "model": chosen["summary" if kind == "summary" else "register"],
-            "payment": payment,
-            # Only a meeting whose screens are sent is looked at again without asking (WI-3.0.0-6).
-            "auto_reviews": use == "screen" and company.reviews_mode(data_dir) == "auto"}
+            "payment": payment, "auto_reviews": auto}
 
 
 def uses_chatgpt(payment, kind):
@@ -735,7 +735,7 @@ class Runner:
         from meetingtool.app import reviews
         from meetingtool.review import proposal, stretch
 
-        request, done = job.request, False
+        request, done, meeting = job.request, False, None
         try:
             meeting = reviews.open_meeting(self.data_dir, request["project"], request["meeting"])
             asked, path, turns = request["asked"], reviews.video_path(meeting), meeting.turns
@@ -763,6 +763,10 @@ class Runner:
         finally:
             job.failed_stage = "" if done else job.failed_stage or "looking"
             job.meeting_id = request["meeting"]
+            if not done and meeting is not None:
+                with contextlib.suppress(OSError):
+                    proposal.keep_failed(meeting.folder, request["asked"], by="person", cost_usd=job.counters["spent"],
+                                         unknown_usd=job.counters["unknown"], subscription=job.stages[1].subscription)
             job.seconds = time.monotonic() - job.started
             job.state = "done" if done else "failed"
 
@@ -781,6 +785,8 @@ class Runner:
             request = {"format": "review", "payment": job.request["payment"], "models": job.request["models"]}
             channel = self._channel(request, "review", self._keys(request))
             stage.subscription = channel.free
+            if channel.free and not company.training_off(self.data_dir):
+                raise JobError("app.request.training")
             caps = company.caps(self.data_dir, paying=True)
 
             def no(*_):
@@ -794,17 +800,26 @@ class Runner:
                 if self.closed:
                     raise JobError("app.run.closed")
                 before = counters["spent"], counters["unknown"]
-                found = proposal.ask(asked, turns, screens, reviews.language_of(meeting.text), channel=channel,
-                                     counters=counters, max_cost_usd=caps["reviews"], retry_delays=self.retry_delays,
-                                     sleep=self.sleep, optional=True)
-                proposal.keep(meeting.folder, asked, found, screens, by="application",
-                              cost_usd=counters["spent"] - before[0], unknown_usd=counters["unknown"] - before[1],
-                              subscription=channel.free)
+
+                def cost():
+                    return {"by": "application", "cost_usd": counters["spent"] - before[0],
+                            "unknown_usd": counters["unknown"] - before[1], "subscription": channel.free}
+
+                try:
+                    found = proposal.ask(asked, turns, screens, reviews.language_of(meeting.text), channel=channel,
+                                         counters=counters, max_cost_usd=caps["reviews"],
+                                         retry_delays=self.retry_delays, sleep=self.sleep, optional=True)
+                except Exception:
+                    proposal.keep_failed(meeting.folder, asked, **cost())
+                    raise
+                proposal.keep(meeting.folder, asked, found, screens, **cost())
                 made.append(asked)
 
-            reviews.automatic(self.data_dir, job.request["project"], job.meeting_id, review)
-            if made and channel.free:
-                spending.note_subscription(self.data_dir, meter.month, job.request["project"], job.run_id)
+            try:
+                reviews.automatic(self.data_dir, job.request["project"], job.meeting_id, review)
+            finally:
+                if made and channel.free:
+                    spending.note_subscription(self.data_dir, meter.month, job.request["project"], job.run_id)
         except Exception:  # noqa: BLE001 - the meeting is saved, and what was not looked at is listed in it
             pass
         stage.add(counters)

@@ -1,6 +1,7 @@
 """When a meeting speaks of something, found on this machine from its
 transcript, with no AI and at no cost (WI-3.0.0-6)."""
 
+import bisect
 import dataclasses
 import math
 
@@ -46,12 +47,14 @@ def moments(turns, question):
     weights = _weights(asked, said)
     if not weights:
         return []
-    scored = []
+    order = sorted(range(len(turns)), key=lambda at: turns[at][0])
+    starts, scored = [turns[at][0] for at in order], []
     for at, (start, speaker, text) in enumerate(turns):
         own = sum(weights[word] for word in weights if word in said[at])
         if not own:
             continue
-        near = set().union(*(said[other] for other, turn in enumerate(turns) if abs(turn[0] - start) <= WINDOW))
+        near = set().union(*(said[other] for other in order[bisect.bisect_left(starts, start - WINDOW):
+                                                            bisect.bisect_right(starts, start + WINDOW)]))
         scored.append((sum(weights[word] for word in weights if word in near) + own / 2, at))
     best, found = max(score for score, _ in scored), []
     for score, at in sorted(scored, key=lambda one: (-one[0], one[1])):

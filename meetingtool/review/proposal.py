@@ -15,6 +15,7 @@ reviews/<id>.jpg.
 
 import base64
 import dataclasses
+import hashlib
 import json
 import re
 import secrets
@@ -27,7 +28,7 @@ from meetingtool.review import ReviewError, stretch, versions
 from meetingtool.summary import providers, qa, writer
 
 DIR = "reviews"
-STATES = ("proposed", "accepted", "discarded", "unread")
+STATES = ("proposed", "accepted", "discarded", "unread", "failed")  # failed: paid, and no answer that serves
 QUESTION_CHARS = 1000
 AFTER_CHARS = 6000
 MAX_OUTPUT_TOKENS = 8000
@@ -36,6 +37,7 @@ IMAGE_TOKENS = {"gemini": gemini.INPUT_TOKENS_PER_FRAME, "anthropic": 1800, "ope
 QUOTE_WORDS = 4
 LANGUAGE_WORDS = 12  # fewer say too little of which language they are in
 _ID = re.compile(r"[0-9a-f]{16}")
+_LINK = re.compile(r"(?:https?://|www\.)[^\s)>\]]+|\]\(", re.IGNORECASE)
 
 ROLE = """You are checking one section of a meeting's report against a short stretch of that meeting: what was said and
 the screens that were shown, each labelled with its time. You correct or complete the section with what the stretch
@@ -129,9 +131,10 @@ def worst_cost(model_id, characters, images):
 
 
 def most_cost(model_id, asked, turns):
-    """The most a review can cost, before its screens are known."""
+    """The most a review can cost, with the second try of an answer that is
+    refused, before its screens are known."""
     text = build_payload(asked, said_in(turns, asked.start, asked.end), (), "es")["contents"][0]["parts"][0]["text"]
-    return worst_cost(model_id, len(text) + 40 * stretch.MOST_SCREENS, stretch.MOST_SCREENS)
+    return 2 * worst_cost(model_id, len(text) + 40 * stretch.MOST_SCREENS, stretch.MOST_SCREENS)
 
 
 def _cells(line):
@@ -150,6 +153,28 @@ def _supported(*sources):
     return qa.Transcript.read([(0, "", " \n ".join(sources))], "\n".join(sources))
 
 
+def _unsupported(text, source):
+    """The figures, dates and years of `text` that `source` does not give, as written."""
+    found = qa.figures_in(text, source.figures | {qa.Decimal(year) for year in source.years})
+    found += ["/".join(str(part) for part in date if part) for date in sorted(qa.written_dates(text), key=str)
+              if date[:2] not in source.dates or (date[2] and date[2] not in source.years)]
+    return list(dict.fromkeys(found + [str(year) for year in sorted(qa.written_years(text) - source.years)
+                                       if not any(str(year) in one for one in found)]))
+
+
+def _sha(text):
+    return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
+
+
+def _indented(after, before):
+    """The new lines with the indentation of the first one they replace, when the answer left it out."""
+    indent = re.match(r"[ \t]*", before[0]).group() if before else ""
+    if not indent or after[0][:1] in (" ", "\t"):
+        return after
+    whole = not any(line[:1] in (" ", "\t") for line in after)
+    return [indent + line if line.strip() and (whole or at == 0) else line for at, line in enumerate(after)]
+
+
 def _where_said(turns, quote):
     """The turn that says the most of `quote`."""
     wanted = set(qa.plain_words(quote))
@@ -162,20 +187,23 @@ def check_answer(answer, asked, turns, screens, language):
     said = {key: data.get(key, "") for key in ("after", "screen_text", "quote", "note", "why_not")}
     if not isinstance(data.get("found"), bool) or not all(isinstance(value, str) for value in said.values()):
         raise qa.QAError("review.answer.shape")
-    said = {key: value.strip() if key == "after" else " ".join(value.split()) for key, value in said.items()}
+    said = {key: versions.clean(value) for key, value in said.items()}
+    said = {key: value.strip("\n").rstrip() if key == "after" else " ".join(value.split()) for key, value in said.items()}
     if not data["found"]:
         if not said["why_not"]:
             raise qa.QAError("review.answer.why_not")
         if writer.FRAME_LIKE.search(said["why_not"]):
             raise qa.QAError("review.answer.format")
         return {"state": "unread", "why_not": said["why_not"][:500]}
-    lines, after = _numbered(asked.section), said["after"].replace("\r", "").split("\n")
+    lines = _numbered(asked.section)
     first, last = _whole(data, "from_line", len(lines)), _whole(data, "to_line", len(lines))
     screen = _whole(data, "screen", len(screens))
     if (first == 0) != (last == 0) or last < first:
         raise qa.QAError("review.answer.lines")
     before = lines[first - 1:last] if first else []
-    if not said["after"] or len(said["after"]) > AFTER_CHARS or said["after"] == "\n".join(before).strip():
+    after = _indented(said["after"].split("\n"), before)
+    said["after"] = "\n".join(after)
+    if not said["after"].strip() or len(said["after"]) > AFTER_CHARS or said["after"].strip() == "\n".join(before).strip():
         raise qa.QAError("review.answer.nothing")
     held = {name for line in before for name in writer.FRAME_REF.findall(line)}
 
@@ -183,9 +211,11 @@ def check_answer(answer, asked, turns, screens, language):
         return writer.FRAME_REF.sub(lambda ref: "" if ref.group(1) in held else ref.group(0), text)
 
     rows = [_cells(line) for line in before if line.strip().startswith("|")]
+    if not before and lines and lines[-1].strip().startswith("|"):  # added to a table: its columns too
+        rows = [_cells(lines[-1])]
     if (any(line.lstrip().startswith("#") for line in after) or writer.FRAME_LIKE.search(bare(said["after"]) + said["note"])
-            or len(rows) == len(before) != 0 and any(not line.strip().startswith("|") or _cells(line) not in rows
-                                                     for line in after if line.strip())):
+            or len(rows) == len(before) != 0 and any(not line.strip().startswith("|") for line in after if line.strip())
+            or rows and any(_cells(line) not in rows for line in after if line.strip().startswith("|"))):
         raise qa.QAError("review.answer.format")
     quote, stretch_said = said["quote"], qa.Transcript.read(turns, "") if turns else None
     if quote and (len(qa.plain_words(quote)) < QUOTE_WORDS or stretch_said is None
@@ -193,17 +223,22 @@ def check_answer(answer, asked, turns, screens, language):
         raise qa.QAError("review.answer.quote", quote=quote[:80])
     if not quote and not (screen and said["screen_text"]):
         raise qa.QAError("review.answer.no_source")
-    source = _supported(asked.section.body, said["screen_text"] if screen else "", *(text for _, _, text in turns))
+    heard = (asked.section.body, *(text for _, _, text in turns))
+    source = _supported(*heard, said["screen_text"] if screen else "")
+    known = "\n".join(heard)
+    if any(link not in known for link in _LINK.findall(said["after"] + "\n" + said["note"])):
+        raise qa.QAError("review.answer.link")
     for text in (bare(said["after"]), said["note"]):
-        invented = qa.figures_in(text, source.figures | {qa.Decimal(year) for year in source.years})
+        invented = _unsupported(text, source)
         if invented:
             raise qa.QAError("review.answer.figure", figures=", ".join(invented[:5]))
-        if any(date[:2] not in source.dates for date in qa.written_dates(text)):
-            raise qa.QAError("review.answer.date")
     if len(qa.plain_words(said["after"])) >= LANGUAGE_WORDS:
         writer.check_language(said["after"], (), language, texts.Message("review.what"))
     found = {"state": "proposed", "before": "\n".join(before), "after": said["after"], "note": said["note"][:500],
-             "quote": quote, "screen_text": said["screen_text"][:1000] if screen else "", "screen": screen}
+             "quote": quote, "screen_text": said["screen_text"][:1000] if screen else "", "screen": screen,
+             # worked out here, not told by the model: what nobody said and the program cannot check
+             "only_screen": _unsupported(bare(said["after"]), _supported(*heard))[:20], "line": first,
+             "section_sha": _sha(asked.section.body)}
     if quote:
         turn = _where_said(turns, quote)
         found |= {"quote_second": int(turn[0]), "speaker": turn[1]}
@@ -236,9 +271,17 @@ def keep(folder, asked, found, screens, *, by, cost_usd, unknown_usd, subscripti
               "subscription": bool(subscription), "screens": len(screens), **found}
     if screen:
         record["screen_second"] = int(screens[screen - 1].second)
-        disk.write_bytes(Path(folder) / DIR / f"{identifier}.jpg", screens[screen - 1].jpeg)
     write(folder, record)
+    if screen:
+        disk.write_bytes(Path(folder) / DIR / f"{identifier}.jpg", screens[screen - 1].jpeg)
     return record
+
+
+def keep_failed(folder, asked, *, by, cost_usd, unknown_usd, subscription):
+    """Write down what a review that gave nothing cost, for the meeting's count."""
+    if cost_usd or unknown_usd:
+        keep(folder, asked, {"state": "failed", "why_not": ""}, (), by=by, cost_usd=cost_usd, unknown_usd=unknown_usd,
+             subscription=subscription)
 
 
 def write(folder, record):
@@ -253,7 +296,7 @@ _NUMBERS = ("from", "to", "second", "section_index")
 def _record(path):
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
-        proposed = record["state"] not in ("unread",)
+        proposed = record["state"] not in ("unread", "failed")
         if (record["id"] == path.stem and record["state"] in STATES
                 and all(isinstance(record[name], str) for name in _TEXTS)
                 and all(type(record[name]) is int and record[name] >= 0 for name in _NUMBERS)
@@ -297,7 +340,8 @@ def alerts(folder):
 
 def pending(folder):
     """The alerts nobody settled, each with the last review of it (or None)."""
-    last = {review["alert"]: review for review in listed(folder) if review["alert"]}
+    last = {review["alert"]: review for review in listed(folder)
+            if review["alert"] and review["state"] != "failed"}
     return [(alert, last.get(alert["id"])) for alert in alerts(folder)
             if last.get(alert["id"], {}).get("state") != "accepted"]
 
@@ -329,9 +373,13 @@ def apply(text, record, frame=""):
     before = record["before"].split("\n") if record["before"] else []
     if before:
         places = [at for at in range(len(lines) - len(before) + 1) if lines[at:at + len(before)] == before]
-        if not places:
-            raise ReviewError("review.text_gone")
-        lines[places[0]:places[0] + len(before)] = after
+        # The same words can be there twice: the place is the one looked at, or the only one.
+        at = record.get("line", 0) - 1 if record.get("section_sha") == _sha(section.body) else -1
+        if at not in places:
+            if len(places) != 1:
+                raise ReviewError("review.text_gone")
+            at = places[0]
+        lines[at:at + len(before)] = after
     else:
         joined = lines and all(line.lstrip().startswith(("-", "*", "|")) for line in (lines[-1], after[0]))
         lines += after if joined or not lines else ["", *after]

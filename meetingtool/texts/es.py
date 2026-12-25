@@ -535,8 +535,8 @@ TEXTS = {
     "app.payment.combined": "Google + mi ChatGPT",
     "app.payment.combined.what": (
         "Tu clave de Google lee las imágenes y escribe el registro de preguntas. Tu suscripción de ChatGPT "
-        "escribe el resumen."),
-    "app.payment.combined.cost": "Pagás solo lo de Google. El resumen usa el cupo de tu plan.",
+        "escribe el resumen y mira los tramos que se revisan."),
+    "app.payment.combined.cost": "Pagás solo lo de Google. El resumen y los tramos usan el cupo de tu plan.",
     "app.payment.chatgpt": "Solo ChatGPT",
     "app.payment.chatgpt.what": "Tu suscripción hace todo: lee las imágenes y escribe el resumen o el registro.",
     "app.payment.chatgpt.cost": (
@@ -807,7 +807,8 @@ TEXTS = {
     "app.reviews.ask": "Preguntarme cada vez",
     "app.reviews.ask_what": "La aplicación avisa qué falta. Se envía solo cuando tocás el botón.",
     "app.reviews.auto": "Mirar sola lo que ella misma avisa",
-    "app.reviews.auto_what": "Al terminar cada reunión, hasta {most} tramos. Con claves, hasta el tope de "
+    "app.reviews.auto_what": "Al terminar cada reunión, hasta {most} tramos: envía a {company} las pantallas de esos "
+                             "minutos, lo que se dijo en ellos y esa parte del informe. Con claves, hasta el tope de "
                              "revisiones automáticas ({cap}); con ChatGPT, usa tu cupo. El cambio en el informe "
                              "siempre lo aceptás vos. Una reunión de «Solo la conversación» no se mira nunca sin "
                              "tu permiso.",
@@ -870,6 +871,8 @@ TEXTS = {
     "app.review.says_nothing": "No dice nada de esto.",
     "app.review.proposed": "Propuesta",
     "app.review.source": "De dónde sale",
+    "app.review.read_there": "La IA leyó en esa pantalla: «{text}»",
+    "app.review.only_screen": "En esos minutos nadie lo dijo: {figures}. Comprobalo en la pantalla antes de aceptar.",
     "app.review.screen_at": "Pantalla del minuto {minute}",
     "app.review.accept": "Aceptar",
     "app.review.discard": "Descartar",
@@ -909,6 +912,8 @@ TEXTS = {
     "review.body_heading": "un renglón no puede empezar con #: los títulos del informe no se cambian desde acá",
     "review.body_frame": "el texto nombra una imagen que esta reunión no tiene: dejá el nombre entre corchetes "
                          "como estaba, o borralo entero",
+    "review.other_terms": "cambió quién lo mira o lo que puede costar desde que abriste la página: abrila de nuevo para "
+                          "verlo antes de aceptar",
     "review.bad_range": "escribí los dos minutos como en la transcripción, por ejemplo 32:00 y 35:00, y el primero "
                         "antes que el segundo",
     "review.range_too_long": "son demasiados minutos: se pueden mirar hasta {minutes} por vez",
@@ -932,8 +937,8 @@ TEXTS = {
     "review.answer.format": "la revisión cambia el formato de la sección, agrega un título o nombra una imagen",
     "review.answer.quote": "la revisión cita palabras que no se dijeron en ese tramo: «{quote}»",
     "review.answer.no_source": "la revisión no dice de dónde sale lo que propone",
-    "review.answer.figure": "la revisión escribe cifras que no se dijeron ni se leyeron: {figures}",
-    "review.answer.date": "la revisión escribe una fecha que no se dijo ni se leyó",
+    "review.answer.figure": "la revisión escribe cifras, fechas o años que no se dijeron ni se leyeron: {figures}",
+    "review.answer.link": "la revisión agrega un enlace que no estaba",
     "qa.alert.unseen": "La respuesta se apoyó en algo que se mostraba en pantalla y no quedó una imagen que lo "
                        "muestre.",
 }

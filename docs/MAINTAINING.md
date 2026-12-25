@@ -147,8 +147,10 @@ What reaches the program from outside, and what looks at it first:
 - The review of a stretch: `proposal.check_answer` takes lines of the section
   by their number, so that nothing else can change, and refuses a figure or a
   date that was neither said there nor written before nor copied from the
-  screen named, words that were not said, a heading, another frame's name or a
-  table with other columns. What the model says it read on the screen cannot be
+  screen named, words that were not said, a link, a heading, another frame's name or a
+  table with other columns. `only_screen` names the figures and dates nobody
+  said, which the page warns of. A number written in Spanish words is not
+  checked. What the model says it read on the screen cannot be
   checked by the program: the person sees that screen before accepting. What
   the person writes goes through `versions.check_body`.
 - HTTP requests to the application: `server.refusal` runs before any route (a
@@ -178,7 +180,10 @@ user's home). Under it:
   transcript, readings, `summary.md`, `summary.docx`, `run.json`; not the
   recording). The current report is always `summary.md` and `summary.docx`;
   `versions/` holds the earlier ones (`vN.md`, `vN.docx`) and `versions.json`
-  what each was, with the digest of its Word to notice one changed outside;
+  what each was, with the digest of its Word to notice one changed outside.
+  `saving.json` is there only while a version is being put in place: if it
+  stays, that saving was cut and `versions.settle` undoes it, when the meeting
+  is next opened or saved;
   `review-alerts.json` what the report could not know, and `reviews/` each
   stretch looked at, with its screen and what it cost.
 - `<data>/<project>/processing/<run>/`: a run being worked on, or one that

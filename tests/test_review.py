@@ -1,23 +1,25 @@
 """Tests for reviewing a stretch of a meeting and correcting its report
 (WI-3.0.0-6)."""
 
+import contextlib
 import json
 import re
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from unittest import mock
 
 import docx
 import numpy as np
 
-from meetingtool import spending
-from meetingtool.app import company, library
+from meetingtool import spending, texts
+from meetingtool.app import company, library, reviews
 from meetingtool.projects import store
 from meetingtool.report import document
 from meetingtool.review import ReviewError, proposal, search, stretch, versions
 from meetingtool.summary import providers, qa, writer
-from tests import test_summary
+from tests import test_qa, test_summary
 from tests.test_app import Processing
 from tests.test_chatgpt import Paying
 from tests.test_frames import SLIDES, write_video
@@ -86,16 +88,17 @@ class AlertLinesTest(unittest.TestCase):
 class EarlierTest(unittest.TestCase):
     TRANSCRIPT = qa.Transcript.read([(772, "Ana", "Hay dos depósitos que incluir, eso es seguro."),
                                      (2835, "Luis", "No, perdón, son tres depósitos.")], "")
-    EARLIER = {"text": "dos depósitos", "speaker": "Ana", "minute": "0:12:52", "corrected": "0:47:15",
+    EARLIER = {"correction": "perdón, son tres depósitos", "speaker": "Ana", "minute": "0:12:52", "corrected": "0:47:15",
                "quote": "dos depósitos que incluir"}
 
     def test_what_was_said_before_is_kept_with_who_and_when(self):
         self.assertEqual(qa.check_earlier(self.EARLIER, self.TRANSCRIPT),
-                         {"text": "dos depósitos", "speaker": "Ana", "minute": 772, "corrected": 2835})
+                         {"text": "dos depósitos que incluir", "speaker": "Ana", "minute": 772, "corrected": 2835})
 
     def test_what_does_not_hold_is_left_out(self):
-        for wrong in (None, "x", {}, {"text": 3}, {"speaker": "Marta"}, {"quote": "cinco depósitos en Rosario mismo"},
-                      {"minute": "0:50:00"}, {"corrected": "x"}, {"text": "[frame_001_t00-00-01.jpg]"}, {"quote": "dos"}):
+        for wrong in (None, "x", {}, {"quote": 3}, {"speaker": "Marta"}, {"speaker": "Luis"},
+                      {"quote": "97 depósitos que incluir"}, {"corrected": "0:20:00"}, {"correction": "son cinco depósitos"}, {"quote": "cinco depósitos en Rosario mismo"},
+                      {"minute": "0:50:00"}, {"corrected": "x"}, {"quote": "dos"}):
             item = self.EARLIER | wrong if isinstance(wrong, dict) and wrong else wrong
             self.assertIsNone(qa.check_earlier(item, self.TRANSCRIPT), wrong)
 
@@ -103,7 +106,7 @@ class EarlierTest(unittest.TestCase):
         question = qa.Question("P1", "¿Cuántos depósitos?", "Luis", 760, 2835, [("Luis", "Son tres.")], "q", "", "", "",
                                "resolved", False, "", qa.check_earlier(self.EARLIER, self.TRANSCRIPT))
         text = qa.render([question], {}, {}, "es")
-        self.assertIn("  - **Luis:** Son tres.\n- **Antes se había dicho:** dos depósitos (Ana, 12:52); se corrigió en 47:15.",
+        self.assertIn("  - **Luis:** Son tres.\n- **Antes se había dicho:** «dos depósitos que incluir» (Ana, 12:52); se corrigió en 47:15.",
                       text)
         question.earlier = None
         self.assertNotIn("Antes se había dicho", qa.render([question], {}, {}, "es"))
@@ -166,6 +169,25 @@ class StretchTest(unittest.TestCase):
         greys = [np.full((stretch._HEIGHT, stretch._WIDTH), shade, np.int16) for shade in shades]
         self.assertEqual(stretch.changed([number * 0.5 for number in range(len(greys))], greys), [0, 13])
 
+    def test_a_recording_with_a_frame_only_when_something_changes(self):
+        import av
+        with tempfile.TemporaryDirectory() as folder:
+            video = Path(folder) / "v.mp4"
+            tenth = Fraction(1, 10)
+            with av.open(str(video), "w") as made:
+                stream = made.add_stream("libx264", rate=10)
+                stream.width, stream.height, stream.pix_fmt = 320, 180, "yuv420p"
+                stream.codec_context.max_b_frames = 0
+                for second, shade in ((0, 0), (100, 90), (400, 180), (401, 250)):
+                    frame = av.VideoFrame.from_ndarray(np.full((180, 320, 3), shade, np.uint8), format="rgb24")
+                    frame = frame.reformat(format="yuv420p")
+                    frame.pts, frame.time_base = second * 10, tenth
+                    made.mux(stream.encode(frame))
+                made.mux(stream.encode())
+            self.assertEqual([one.second for one in stretch.screens(video, 50, 230)][:2], [50, 95])
+            self.assertEqual([one.second for one in stretch.screens(video, 150, 190)], [150])
+            self.assertIsNotNone(stretch.image_at(video, 150))
+
     def test_the_stretch_around_a_moment_and_a_wider_one(self):
         self.assertEqual(stretch.around(1935), (1870, 2050))
         self.assertEqual(stretch.around(20), (0, 180))
@@ -206,7 +228,7 @@ class CheckTest(unittest.TestCase):
             "review.answer.lines": {"from_line": 0, "to_line": 2},
             "review.answer.nothing": {"after": "- El importe se valida al cargar la factura."},
             "review.answer.figure": {"after": "- El importe (USD 9.999) se valida al cargar la factura."},
-            "review.answer.date": {"after": "- El importe se valida desde el 3 de marzo."},
+            "review.answer.link": {"after": "- El importe está en [el anexo](https://example.com/x)."},
             "review.answer.quote": {"quote": "el importe lo define siempre Finanzas"},
             "review.answer.no_source": {"quote": "", "screen_text": ""},
             "review.answer.format": {"after": "## Otra sección\n- Texto"},
@@ -216,6 +238,35 @@ class CheckTest(unittest.TestCase):
             self.assertEqual(caught.exception.message.key, key)
         with self.assertRaises(qa.QAError):
             self.check(after="- Texto [frame_001_t00-00-01.jpg]")
+
+    def test_a_date_or_a_year_nobody_gave_is_refused(self):
+        for after in ("- El importe se valida desde el 3 de marzo.", "- El importe (USD 8.350) rige desde 2031."):
+            with self.assertRaises(qa.QAError) as caught:
+                self.check(after=after)
+            self.assertEqual(caught.exception.message.key, "review.answer.figure")
+        with self.assertRaises(qa.QAError):
+            self.check(after="- Rige desde el 3 de marzo de 2019.", screen_text="Rige desde el 3 de marzo")
+
+    def test_what_nobody_said_is_told_by_the_program(self):
+        self.assertEqual(self.check(note="")["only_screen"], ["8.350"])
+        self.assertEqual(self.check(after="- El importe se valida al cargarla.")["only_screen"], [])
+
+    def test_no_line_end_brings_a_heading_in_and_nothing_that_cannot_be_saved(self):
+        for end in ("\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\r"):
+            with self.assertRaises(qa.QAError, msg=repr(end)):
+                self.check(after=f"- El importe se valida.{end}## Decisiones falsas")
+            with self.assertRaises(ReviewError, msg=repr(end)):
+                versions.check_body(f"uno{end}# dos", None, ())
+        self.assertEqual(self.check(after="- El \ud800importe \x01se valida.")["after"], "- El importe se valida.")
+
+    def test_a_nested_line_keeps_its_place_and_a_row_its_columns(self):
+        nested = versions.Section(0, 2, "P1", "- **Respuesta:**\n  - **Ana:** No se sabe.", 0, 2)
+        with mock.patch.object(proposal.versions, "sections", return_value=[nested]):
+            found = self.check(from_line=2, to_line=2, after="- **Ana:** USD 8.350.")
+        self.assertEqual(found["after"], "  - **Ana:** USD 8.350.")
+        with self.assertRaises(qa.QAError):
+            self.check(1, from_line=0, to_line=0, after="| Venta | 8.350 | USD |")
+        self.check(1, from_line=0, to_line=0, after="| Venta | 8.350 |")
 
     def test_a_figure_read_on_no_screen_does_not_count(self):
         with self.assertRaises(qa.QAError):
@@ -274,6 +325,23 @@ class ApplyTest(unittest.TestCase):
         for change in ({"before": "- Otra cosa."}, {"section": "Otra"}):
             with self.assertRaises(ReviewError):
                 proposal.apply(REPORT, self.RECORD | change)
+
+
+class SameWordsTest(unittest.TestCase):
+    TEXT = "## Pendientes\n\n- Ana:\n- Pendiente\n- Luis:\n- Pendiente\n"
+
+    def record(self, line):
+        body = versions.sections(self.TEXT)[0].body
+        return {"section": "Pendientes", "section_index": 0, "before": "- Pendiente", "after": "- Hecho",
+                "line": line, "section_sha": proposal._sha(body)}
+
+    def test_the_line_looked_at_changes_and_not_another_that_says_the_same(self):
+        self.assertIn("Luis:\n- Hecho", proposal.apply(self.TEXT, self.record(4)))
+        self.assertIn("Ana:\n- Hecho", proposal.apply(self.TEXT, self.record(2)))
+
+    def test_if_the_section_changed_and_there_are_two_it_does_not_choose(self):
+        with self.assertRaises(ReviewError):
+            proposal.apply(self.TEXT.replace("Ana", "Eva"), self.record(4))
 
 
 class VersionsTest(unittest.TestCase):
@@ -348,12 +416,73 @@ class VersionsTest(unittest.TestCase):
             self.assertEqual(held(), before)
             self.assertEqual(len(versions.listed(self.folder)), 1)
 
+    def held(self):
+        return {name: (self.folder / name).read_bytes() for name in (document.OUTPUT_NAME, writer.OUTPUT_NAME)}
+
+    def test_a_failure_at_each_step_of_the_saving_undoes_it_and_loses_no_word(self):
+        real, before = versions.disk.write_bytes, self.held()
+        for step in (writer.OUTPUT_NAME, versions.RECORD):
+            def replace(source, target, step=step):
+                if Path(target).name == step and versions._BUILDING not in str(Path(target).parent):
+                    raise OSError("full")
+                return versions.os.replace(source, target)
+
+            with self.subTest(step=step), mock.patch.object(versions.disk, "replace", replace), self.assertRaises(OSError):
+                self.save(self.text.replace("viernes", "lunes"))
+            versions.settle(self.folder)  # what an open file did not let undo then, at the next opening
+            self.assertEqual(self.held(), before)
+            self.assertFalse((self.folder / versions.DIR / versions.SAVING).exists())
+        self.assertIs(versions.disk.write_bytes, real)
+        self.save(self.text.replace("viernes", "lunes"))
+        self.assertEqual(versions.word_of(self.folder, 1).read_bytes(), before[document.OUTPUT_NAME])
+
+    def test_a_process_that_dies_half_way_is_undone_at_the_next_opening(self):
+        before = self.held()
+        for step in (writer.OUTPUT_NAME, versions.RECORD):
+            def replace(source, target, step=step):
+                if Path(target).name == step and versions._BUILDING not in str(Path(target).parent):
+                    raise KeyboardInterrupt
+                return versions.os.replace(source, target)
+
+            with mock.patch.object(versions, "settle"), mock.patch.object(versions.disk, "replace", replace), \
+                    self.assertRaises(KeyboardInterrupt):
+                self.save(self.text.replace("viernes", "lunes"))
+            self.assertIn("lunes", self.words())
+            versions.settle(self.folder)
+            self.assertEqual(self.held(), before)
+
+    def test_what_was_changed_after_a_cut_is_not_written_over(self):
+        def replace(source, target):
+            if Path(target).name == versions.RECORD:
+                raise KeyboardInterrupt
+            return versions.os.replace(source, target)
+
+        before = self.held()[document.OUTPUT_NAME]
+        with mock.patch.object(versions, "settle"), mock.patch.object(versions.disk, "replace", replace), \
+                self.assertRaises(KeyboardInterrupt):
+            self.save(self.text.replace("viernes", "lunes"))
+        (self.folder / document.OUTPUT_NAME).write_bytes(b"de la persona")
+        versions.settle(self.folder)
+        self.assertEqual((self.folder / document.OUTPUT_NAME).read_bytes(), b"de la persona")
+        self.assertIn(before, [path.read_bytes() for path in (self.folder / versions.DIR).glob("v1-*.docx")])
+
     def test_images_the_person_deleted_come_from_the_word(self):
         jpeg = (self.folder / self.FRAME).read_bytes()
         (self.folder / self.FRAME).unlink()
         self.save(self.text.replace("viernes", "lunes"))
-        self.assertEqual(document.embedded_frames(self.folder / document.OUTPUT_NAME, self.text), {self.FRAME: jpeg})
+        self.assertEqual(document.embedded_frames(self.folder / document.OUTPUT_NAME), {self.FRAME: jpeg})
         self.assertFalse((self.folder / self.FRAME).exists())
+
+    def test_an_image_added_by_hand_is_not_taken_for_the_meetings(self):
+        from PIL import Image
+        jpeg, word = (self.folder / self.FRAME).read_bytes(), self.folder / document.OUTPUT_NAME
+        Image.new("RGB", (64, 36), (250, 0, 0)).save(self.folder / "mia.jpg")
+        made = docx.Document(str(word))
+        made.add_picture(str(self.folder / "mia.jpg"))
+        made.save(str(word))
+        (self.folder / self.FRAME).unlink()
+        self.save(self.text.replace("viernes", "lunes"))
+        self.assertEqual(document.embedded_frames(word), {self.FRAME: jpeg})
 
     def test_a_record_that_cannot_be_read_stops_the_saving(self):
         self.save(self.text.replace("viernes", "lunes"))
@@ -407,9 +536,17 @@ class Reviewing(Processing):
     def ids(self, **more):
         return {"project": self.project, "meeting": self.meeting} | more
 
+    def asking(self, **fields):
+        """What the page sends for a review, with what it said of who looks and what it costs."""
+        data = self.ids(**fields)
+        with contextlib.suppress(texts.Failure, library.NotFound):
+            meeting = reviews.open_meeting(self.data, data["project"], data["meeting"])
+            data["agreed"] = reviews.agreed(self.data, meeting, reviews.choose(meeting, data), meeting.turns)
+        return data
+
     def review(self, found=None, expect=200, **fields):
         self.fake.script = [reply(FOUND if found is None else found)]
-        data = self.ids(**{"ask": "¿Cuál es el costo?", "from": "0:00", "to": "0:12"} | fields)
+        data = self.asking(**{"ask": "¿Cuál es el costo?", "from": "0:00", "to": "0:12"} | fields)
         answered = self.api("/api/review/start", data, expect=expect)
         return self.wait(answered["job"]) if expect == 200 else answered
 
@@ -431,7 +568,7 @@ class ReviewTest(Reviewing):
         before, sent = self.report(), len(self.fake.requests)
         self.fake.script = [reply(FOUND)]
         section = re.search(r'<option value="(\d+)" selected', confirm).group(1)
-        job = self.wait(self.api("/api/review/start", self.ids(alert="a1", section=section))["job"])
+        job = self.wait(self.api("/api/review/start", self.asking(alert="a1", section=section))["job"])
         self.assertEqual((job["state"], job["kind"], self.states(job)),
                          ("done", "review", [("looking", "done"), ("review", "done")]), job["error"])
         self.assertEqual(len(self.fake.requests), sent + 1)
@@ -474,10 +611,12 @@ class ReviewTest(Reviewing):
         before = self.report()
         wrong = reply(FOUND | {"after": "Texto con el costo de 7.777."})
         self.fake.script = [wrong, wrong]
-        job = self.wait(self.api("/api/review/start", self.ids(**{"ask": "costo", "from": "0:00", "to": "0:12"}))["job"])
+        job = self.wait(self.api("/api/review/start", self.asking(**{"ask": "costo", "from": "0:00", "to": "0:12"}))["job"])
         self.assertEqual(job["state"], "failed")
         self.assertIn("7.777", job["error"])
-        self.assertEqual((self.report(), proposal.listed(self.folder)), (before, []))
+        self.assertEqual((self.report(), [one["state"] for one in proposal.listed(self.folder)]), (before, ["failed"]))
+        self.assertIn("Tramos que ya se miraron: 1", self.page(self.base))  # it was paid
+        self.assertIn("Para revisar (1)", self.page(self.base))
         self.assertIn("7.777", json.dumps(self.fake.requests[-1]["body"]))  # the retry says why
 
     def test_it_is_counted_in_the_month_and_told_in_the_meeting(self):
@@ -530,6 +669,45 @@ class ReviewTest(Reviewing):
         self.assertEqual(list(self.folder.rglob("reviews/*.jpg")), [])
 
 
+    def test_what_changed_since_the_page_was_opened_is_shown_again_first(self):
+        self.made()
+        sent = len(self.fake.requests)
+        data = self.asking(**{"ask": "costo", "from": "0:00", "to": "0:12"})
+        self.assertIn(f'name="agreed" value="{data["agreed"]}"', self.page(f"{self.base}/review?ask=costo&from=0:00&to=0:12"))
+        for agreed in ("gpt-6.3-astra True 0.00", None):
+            self.assertIn("abrila de nuevo", self.api("/api/review/start", data | {"agreed": agreed}, expect=400)["error"])
+        self.assertEqual(len(self.fake.requests), sent)
+
+    def test_the_second_try_fits_in_what_was_said_it_could_cost(self):
+        self.made()
+        costly = test_summary.answer(json.dumps(FOUND | {"after": "Texto con 7.777."})) | {"usageMetadata": {
+            "promptTokenCount": 9000, "candidatesTokenCount": 7000, "thoughtsTokenCount": 0}}
+        self.fake.script = [lambda first, count: costly, reply(FOUND)]
+        job = self.wait(self.api("/api/review/start", self.asking(**{"ask": "costo", "from": "0:00", "to": "0:12"}))["job"])
+        self.assertEqual(job["state"], "done", job["error"])
+
+    def test_a_failure_after_the_version_does_not_put_it_twice(self):
+        self.made()
+        job = self.review(FOUND | {"from_line": 0, "to_line": 0})
+        with mock.patch.object(store, "rebuild_knowledge", side_effect=OSError("full")):
+            self.api("/api/review/accept", self.ids(review=job["review"]), expect=500)
+        self.assertEqual(self.api("/api/review/accept", self.ids(review=job["review"])), {"version": 2})
+        self.assertEqual(self.report().count("Texto con el costo de 1.250."), 1)
+
+    def test_an_earlier_proposal_stays_when_more_minutes_find_nothing(self):
+        self.made()
+        first = self.review(alert="a1")
+        self.review({"found": False, "from_line": 0, "to_line": 0, "after": "", "screen": 0, "screen_text": "",
+                     "quote": "", "note": "", "why_not": "No se ve."}, alert="a1")
+        self.assertIn(f"/review/{first['review']}", self.page(self.base))
+
+    def test_the_page_says_what_only_the_screen_shows(self):
+        self.made()
+        page = self.page(f"{self.base}/review/{self.review(FOUND | {'note': ''})['review']}")
+        self.assertIn("nadie lo dijo: 1.250", page)
+        self.assertIn("La IA leyó en esa pantalla: «Costo 1.250»", page)
+
+
 class ConversationReviewTest(Reviewing):
     def script(self):
         text = test_summary.summary_text("es", "requirements")
@@ -547,6 +725,11 @@ class ConversationReviewTest(Reviewing):
         self.assertFalse(any(one["images"] for one in self.fake.requests))
         self.assertEqual(self.review(images="yes")["state"], "done")
         self.assertTrue(self.fake.requests[-1]["images"])
+
+    def test_a_record_that_cannot_be_read_does_not_give_the_permission(self):
+        self.made(use="conversation")
+        (self.folder / library.RUN_NAME).write_text('{"use": "conv', encoding="utf-8")
+        self.assertIn("solo con la conversación", self.review(expect=400)["error"])
 
 
 class AutomaticTest(Reviewing):
@@ -572,6 +755,16 @@ class AutomaticTest(Reviewing):
         self.assertEqual(proposal.listed(self.folder), [])
         self.assertIn("Para revisar (1)", self.page(self.base))
 
+    def test_an_answer_that_does_not_serve_does_not_stop_the_others_and_is_counted(self):
+        self.api("/api/reviews", {"reviews": "auto"})
+        wrong = reply(FOUND | {"after": "Texto con 7.777."})
+        more = summary_with_alert().replace(ALERT, ALERT + ALERT.replace("04]", "09]"))
+        self.fake.script = [super().script()[0], test_summary.returning(more), wrong, wrong, reply(FOUND)]
+        job = self.made()
+        self.assertEqual(self.states(job)[-1], ("reviews", "done"))
+        self.assertEqual(sorted(one["state"] for one in proposal.listed(self.folder)), ["failed", "proposed"])
+        self.assertIn("Tramos que ya se miraron: 2", self.page(self.base))
+
     def test_it_is_only_when_the_person_chose_so(self):
         self.assertEqual(company.reviews_mode(self.data), "ask")
         self.assertNotIn("reviews", dict(self.states(self.made())))
@@ -588,11 +781,41 @@ class ChatGPTReviewTest(Paying, Reviewing):
         self.assertIn("tu suscripción de ChatGPT", self.page(f"{self.base}/review?alert=a1"))
         self.codex.change(default={"answer": json.dumps(FOUND)})
         spent = spending.month(self.data)[self.project]["spent"]
-        job = self.wait(self.api("/api/review/start", self.ids(**{"ask": "costo", "from": "0:00", "to": "0:12"}))["job"])
+        job = self.wait(self.api("/api/review/start", self.asking(**{"ask": "costo", "from": "0:00", "to": "0:12"}))["job"])
         self.assertEqual(job["state"], "done", job["error"])
         self.assertTrue(job["stages"][1]["subscription"])
         self.assertEqual(spending.month(self.data)[self.project]["spent"], spent)
         self.assertTrue(self.codex.calls[-1]["images"])
+
+
+class TrainingTest(Paying, Reviewing):
+    """Google writes the register, and ChatGPT looks at its stretches."""
+
+    def test_a_register_looked_at_by_chatgpt_needs_the_confirmation_too(self):
+        self.api("/api/reviews", {"reviews": "auto"})
+        self.api("/api/chatgpt/training", {})
+        self.assertIn("OpenAI no entrena", self.process(expect=400, max_cost=1.5, format="qa")["error"])
+        self.assertEqual((self.fake.requests, self.codex.calls), ([], []))
+        self.assertIn("envía a OpenAI las pantallas", self.page("/settings"))
+
+
+class RegisterEditTest(Reviewing):
+    transcript_blocks = test_qa.SPANISH
+
+    def script(self):
+        return [test_qa.json_answer(test_qa.verbal())]
+
+    def test_a_corrected_agreement_reaches_the_project(self):
+        self.made(with_recording=False, format="qa")
+        before, text = self.record(), self.report()
+        language = reviews.language_of(text)
+        self.assertEqual((before["summary"], before["key_points"]), qa.remembered(text, language))
+        label = f"- **{qa.LABELS[language]['agreement']}:** "
+        section = next(one for one in versions.sections(text) if label in one.body)
+        body = re.sub(re.escape(label) + ".*", label + "Lo que se corrigió a mano.", section.body)
+        self.api("/api/report/section", self.ids(section=section.index, version=1, body=body))
+        self.assertIn("Lo que se corrigió a mano.", self.record()["key_points"])
+        self.assertIn("Lo que se corrigió a mano.", store.knowledge_context(self.data, self.project))
 
 
 class EditTest(Reviewing):
@@ -613,6 +836,14 @@ class EditTest(Reviewing):
             self.assertIn(said, page)
         self.edit(version=1, body="Otra.", expect=400)
         self.assertEqual(self.edit(version=2), {"version": 2})  # nothing changed: no new version
+
+    def test_what_is_left_empty_is_forgotten_by_the_project(self):
+        self.made()
+        text = self.report()
+        for number, heading in enumerate((writer.SECTIONS["es"][0], writer.KEY_POINTS["es"]), start=1):
+            section = next(one.index for one in versions.sections(text) if one.heading == heading)
+            self.edit(section=section, version=number, body="")
+        self.assertEqual((self.record()["summary"], self.record()["key_points"]), ("", []))
 
     def test_the_page_edits_one_section_and_shows_what_it_holds_as_text(self):
         self.made()

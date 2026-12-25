@@ -6,7 +6,9 @@ transcript and the report are found from the meeting's record. The request to
 the AI is a job of jobs.Runner, one at a time like a meeting's.
 """
 
+import contextlib
 import dataclasses
+import re
 from pathlib import Path
 
 from meetingtool import models, spending
@@ -17,6 +19,7 @@ from meetingtool.review import ReviewError, proposal, search, stretch, versions
 from meetingtool.summary import providers, qa, writer
 
 MOST_OFFSET = 4 * 3600
+_FRAMES = re.compile(r"[ \t]*" + writer.FRAME_REF.pattern)
 MOST_AUTOMATIC = 3  # stretches the automatic mode looks at in a meeting
 
 
@@ -38,9 +41,9 @@ class Meeting:
     def turns(self):
         path = self.record.get("transcript")
         try:
-            if not isinstance(path, str) or not path:
+            if not isinstance(path, str) or not Path(path).name:
                 raise ReviewError("review.no_transcript")
-            return transcript_module.read_turns(path)
+            return transcript_module.read_turns(self.folder / Path(path).name)  # its own copy, wherever the record points
         except transcript_module.TranscriptError:
             raise ReviewError("review.no_transcript") from None
 
@@ -56,8 +59,13 @@ def open_meeting(data_dir, project_id, meeting_id):
     folder = library.meeting_folder(data_dir, project_id, record)
     if folder is None or not (folder / writer.OUTPUT_NAME).is_file():
         raise library.NotFound(meeting_id)
-    run = library._read_json(folder / library.RUN_NAME) or {}
-    return Meeting(Path(data_dir), project, record, folder, "conversation" if run.get("use") == "conversation" else "screen")
+    if (folder / versions.DIR / versions.SAVING).is_file():
+        with contextlib.suppress(OSError), store.data_lock(data_dir):  # a file that is open: the next time
+            versions.settle(folder)
+    # A record that cannot be read does not say that images may be sent. One made before the choice existed says nothing.
+    run = library._read_json(folder / library.RUN_NAME)
+    screen = isinstance(run, dict) and run.get("use", "screen") == "screen"
+    return Meeting(Path(data_dir), project, record, folder, "screen" if screen else "conversation")
 
 
 def language_of(text):
@@ -158,17 +166,31 @@ def check_request(data, data_dir):
         raise ReviewError("review.needs_permission")
     video_path(meeting)
     pays = way_to_pay(data_dir)
+    if data.get("agreed") != agreed(data_dir, meeting, asked, turns):
+        raise ReviewError("review.other_terms")
     if pays["chatgpt"] and not company.training_off(data_dir):
         raise ReviewError("app.request.training")
     return {"kind": "review", "project": meeting.project["id"], "title": meeting.record["title"],
             "meeting": meeting.record["id"], "asked": asked, "format": "review", "model": pays["model"],
             "models": {"review": pays["model"]}, "payment": company.payment(data_dir), "chatgpt": pays["chatgpt"],
-            "max_cost": 0.0 if pays["chatgpt"] else most_cost(pays, asked, turns)}
+            "max_cost": most_cost(pays, meeting, asked, turns)}
 
 
-def most_cost(pays, asked, turns):
-    """The most that a review can cost, rounded up to the cent it is shown at."""
-    return -(-proposal.most_cost(pays["model"], asked, turns) * 100 // 1) / 100
+def most_cost(pays, meeting, asked, turns):
+    """The most that a review can cost, whichever the section chosen, rounded
+    up to the cent it is shown at; 0 with the subscription."""
+    if pays["chatgpt"]:
+        return 0.0
+    most = max(proposal.most_cost(pays["model"], dataclasses.replace(asked, section=one), turns)
+               for one in versions.sections(meeting.text))
+    return -(-most * 100 // 1) / 100
+
+
+def agreed(data_dir, meeting, asked, turns):
+    """What the page says of who looks and what it costs, sent back with the
+    request: if it changed since, the person sees it again first."""
+    pays = way_to_pay(data_dir)
+    return f"{pays['model']} {pays['chatgpt']} {most_cost(pays, meeting, asked, turns):.2f}"
 
 
 # ── Changing the report ───────────────────────────────────────────────────────
@@ -183,17 +205,28 @@ def _builder(meeting):
 
 
 def _save(meeting, text, kind, base, image=None, **about):
-    """The report's new version, and what the project remembers of the meeting brought up to date with it."""
-    rows = versions.save(meeting.folder, text, kind, base=base, build=_builder(meeting), image=image, **about)
-    if not (meeting.folder / qa.REGISTER_NAME).is_file():
-        language = language_of(text)
-        summary = writer.section_text(text, writer.SECTIONS[language][0])
-        points = writer.key_points(text, language)
-        project_id, meeting_id = meeting.project["id"], meeting.record["id"]
-        store.change_meeting(meeting.data_dir, project_id, meeting_id,
-                             **({"summary": summary} if summary else {}), **({"key_points": points} if points else {}))
+    return versions.save(meeting.folder, text, kind, base=base, build=_builder(meeting), image=image, **about)
+
+
+def _remember(meeting):
+    """Bring what the project knows of the meeting up to date with its report. It can be done again."""
+    text = meeting.text
+    language, fields = language_of(text), {}
+    if (meeting.folder / qa.REGISTER_NAME).is_file():
+        fields["summary"], fields["key_points"] = qa.remembered(text, language)
+    else:  # a section left empty says nothing, and one that is not there leaves what was known
+        if writer.has_heading(text, writer.SECTIONS[language][0]):
+            fields["summary"] = writer.section_text(text, writer.SECTIONS[language][0])
+        if writer.has_heading(text, writer.KEY_POINTS[language]):
+            fields["key_points"] = writer.key_points(text, language)
+    if "summary" in fields:
+        fields["summary"] = _FRAMES.sub("", fields["summary"])
+    if "key_points" in fields:
+        fields["key_points"] = [_FRAMES.sub("", point) for point in fields["key_points"]]
+    project_id = meeting.project["id"]
+    with store.data_lock(meeting.data_dir):
+        store.change_meeting(meeting.data_dir, project_id, meeting.record["id"], **fields)
         store.rebuild_knowledge(meeting.data_dir, project_id)
-    return rows
 
 
 def save_section(data_dir, data):
@@ -207,14 +240,15 @@ def save_section(data_dir, data):
             raise ReviewError("review.another_version")
         known = set(writer.FRAME_REF.findall(text)) | {path.name for path in library.images(meeting.folder)}
         body = versions.check_body(data.get("body"), sections[at], known)
-        if body == sections[at].body:
-            return len(rows)
-        return len(_save(meeting, versions.with_body(text, sections[at], body), "edit", base))
+        if body != sections[at].body:
+            rows = _save(meeting, versions.with_body(text, sections[at], body), "edit", base)
+        _remember(meeting)
+        return len(rows)
 
 
 def review_of(meeting, identifier):
     found = proposal.read(meeting.folder, identifier)
-    if found is None:
+    if found is None or found["state"] == "failed":
         raise library.NotFound(str(identifier))
     return found
 
@@ -231,14 +265,18 @@ def accept(data_dir, data):
     """Put a proposal in the report. Returns the version it made."""
     with store.data_lock(data_dir):
         meeting, review = _decided(data_dir, data)
+        # Already in the report, if what comes after making the version failed: it is not put twice.
+        number = next((row["n"] for row in versions.listed(meeting.folder) if row.get("review") == review["id"]), None)
         shown, image = proposal.image(meeting.folder, review["id"]), None
-        if shown is not None:
+        if number is None and shown is not None:
             second = review.get("screen_second")
             second = second if type(second) is int and second >= 0 else review["second"]
             image = (proposal.frame_name(meeting.folder, second), shown.read_bytes())
-        text = proposal.apply(meeting.text, review, image[0] if image else "")
-        number = len(_save(meeting, text, "review", len(versions.listed(meeting.folder)), image,
-                           **{"from": review["from"], "to": review["to"]}))
+        if number is None:
+            text = proposal.apply(meeting.text, review, image[0] if image else "")
+            number = len(_save(meeting, text, "review", len(versions.listed(meeting.folder)), image,
+                               **{"from": review["from"], "to": review["to"], "review": review["id"]}))
+        _remember(meeting)
         proposal.write(meeting.folder, review | {"state": "accepted", "version": number})
         return number
 
@@ -256,17 +294,19 @@ def discard(data_dir, data):
 def shown(meeting):
     """What the meeting's screen says of its report: {"pending", "versions", "changed", "spent"}."""
     rows = versions.listed(meeting.folder)
-    made = proposal.listed(meeting.folder)
-    return {"pending": proposal.pending(meeting.folder), "versions": rows,
+    made, pending = proposal.listed(meeting.folder), proposal.pending(meeting.folder)
+    seen = {last["id"] for _, last in pending if last}
+    return {"pending": pending, "versions": rows,
             "changed": versions.changed_outside(meeting.folder, rows), "count": len(made),
-            "others": [one for one in made if not one["alert"] and one["state"] == "proposed"],
+            "others": [one for one in made if one["id"] not in seen and one["state"] == "proposed"],
             "spent": sum(one["cost_usd"] for one in made if spending.amount(one.get("cost_usd"))),
             "chatgpt": sum(one.get("subscription") is True for one in made)}
 
 
 def automatic(data_dir, project_id, meeting_id, review):
     """Look at what a new report says it could not know, without asking:
-    `review(meeting, asked, screens, turns)` makes each one and keeps it.
+    `review(meeting, asked, screens, turns)` makes each one and keeps it. One
+    whose answers do not serve does not stop the others.
     Never for a meeting whose images were not sent."""
     meeting = open_meeting(data_dir, project_id, meeting_id)
     if meeting.use == "conversation":
@@ -276,6 +316,7 @@ def automatic(data_dir, project_id, meeting_id, review):
         asked = choose(meeting, {"alert": alert["id"]})
         screens = stretch.screens(path, asked.start, asked.end, meeting.offset)
         if screens:
-            review(meeting, asked, screens, turns)
-            done += 1
+            with contextlib.suppress(qa.QAError, writer.SummaryError):
+                review(meeting, asked, screens, turns)
+                done += 1
     return done
