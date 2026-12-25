@@ -93,7 +93,8 @@ class NumbersTest(unittest.TestCase):
                 ("one and a half million", "USD 1.5 million", "en"), ("cero coma cinco", "0,5", "es"),
                 ("son veinte\ny cinco más", "20 y 5", "es"), ("quince\nmil", "15.000", "es"), ("USD15.000", "quince mil", "es"),
                 ("quince mil", "U$S15.000", "es"),
-                ("costó ½ millón", "500.000", "es"), ("son 1½ millones", "1,5 millones", "es")):
+                ("costó ½ millón", "500.000", "es"), ("son 1½ millones", "1,5 millones", "es"),
+                ("en 2026 ½ millón", "En 2026, 500.000.", "es")):
             self.assertEqual(numbers.Source(said).lacks(written, language), [], written)
         for language, spellings in (("es", ("quince mil", "15 mil", "15.000", "15000")), ("es", ("quince mil quinientos", "15 mil 500", "15.500")), ("es", ("dos mil", "2 mil", "2.000", "2000")),
                                     ("es", ("dos mil cincuenta", "2.050", "2050")), ("es", ("trescientos mil", "300 mil", "300.000")),
@@ -253,6 +254,7 @@ class CheckTest(unittest.TestCase):
         with self.assertRaises(qa.QAError):
             check(*[RULE | {"quote": "a " * 300}, *[RULE | {"quote": "a " * 60}] * 9], turns=[(0, "Ana", "a b c " * 1500)])
         numbers.Source("1/1/20 " * 4000)
+        numbers.digits("5" * 200_000, "es")
         self.assertLess(time.monotonic() - begun, 60)
 
     def test_the_question_of_a_contradiction_does_not_say_its_data(self):

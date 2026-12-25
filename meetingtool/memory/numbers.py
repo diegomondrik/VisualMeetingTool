@@ -251,7 +251,8 @@ def digits(text, language):
     """A text with its numbers, its dates and its times said in words written
     with digits. "un" and "one" alone are left: they are mostly an article."""
     text = _CURRENCY.sub(lambda one: one.group() + " ", unicodedata.normalize("NFC", text))
-    text = re.sub(r"((?:\d+ ?)?)([½¼¾])", lambda one: f"{one.group(1).strip() or 0}.{_FRACTIONS[one.group(2)]}", text)
+    text = re.sub(r"((?<![\d.,])\d{1,3} ?)?([½¼¾])",
+                  lambda one: f"{(one.group(1) or ' 0').rstrip()}.{_FRACTIONS[one.group(2)]}", text)
     found = list(_WORD.finditer(text))
     words = [_plain(one.group()) for one in found]
     reader, parts, copied, at = _Reader(words, language), [], 0, 0
