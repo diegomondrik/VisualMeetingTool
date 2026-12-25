@@ -35,6 +35,8 @@ affected_surfaces:
   - "meetingtool/texts/en.py"
   - "meetingtool/texts/es.py"
   - "tests/test_app.py"
+  - "tests/test_d1_hallazgos_arquitecto.py"
+  - "tests/test_data_integrity.py"
   - "tests/test_memory.py"
   - "tests/test_texts.py"
   - "docs/evidence/01MAPVRW8S75M4FVDQM79NC4MP/**"
