@@ -5,6 +5,7 @@ document."""
 import json
 import re
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -69,6 +70,16 @@ class NumbersTest(unittest.TestCase):
             for said, written in cases.items():
                 self.assertEqual(numbers.digits(said, language), written)
 
+    def test_any_character_is_read(self):
+        import sys
+
+        some = [chr(code) for code in range(sys.maxunicode + 1)
+                if unicodedata.combining(chr(code)) or chr(code).isnumeric() or unicodedata.category(chr(code))[0] == "M"]
+        self.assertGreater(len(some), 3000)
+        for language in ("es", "en"):
+            for shape in ("x{} {} mil", "a las {} {} million", "{}5 y medio"):
+                numbers.digits(" ; ".join(shape.format(one, one) for one in some), language)
+
     def test_a_figure_holds_however_it_was_said(self):
         for said, written, language in (
                 ("El presupuesto es de medio millón", "USD 500.000", "es"), ("un solo depósito", "Hay 1 depósito.", "es"),
@@ -81,7 +92,8 @@ class NumbersTest(unittest.TestCase):
                 ("from nine to five", "9:00 to 5:00", "en"), ("by twenty twenty-seven", "By 2027.", "en"),
                 ("one and a half million", "USD 1.5 million", "en"), ("cero coma cinco", "0,5", "es"),
                 ("son veinte\ny cinco más", "20 y 5", "es"), ("quince\nmil", "15.000", "es"), ("USD15.000", "quince mil", "es"),
-                ("quince mil", "U$S15.000", "es")):
+                ("quince mil", "U$S15.000", "es"),
+                ("costó ½ millón", "500.000", "es"), ("son 1½ millones", "1,5 millones", "es")):
             self.assertEqual(numbers.Source(said).lacks(written, language), [], written)
         for language, spellings in (("es", ("quince mil", "15 mil", "15.000", "15000")), ("es", ("quince mil quinientos", "15 mil 500", "15.500")), ("es", ("dos mil", "2 mil", "2.000", "2000")),
                                     ("es", ("dos mil cincuenta", "2.050", "2050")), ("es", ("trescientos mil", "300 mil", "300.000")),
@@ -92,7 +104,7 @@ class NumbersTest(unittest.TestCase):
                 for written in spellings:
                     self.assertEqual(numbers.Source(f"son {said} total").lacks(f"son {written} total", language), [], (said, written))
         for said, written in (("medio millón", "USD 1.000.000"), ("arriba de 15 mil", "USD 1.000"), ("las 8", "las 20 facturas"),
-                              ("queda en 8% y at 8%", "at 20%"), ("va a las 8 sucursales", "va a las 20 sucursales"), ("diez por ciento", "El 100 %"), ("quince mil", "noventa mil"), ("son 15.000", "USD99.000"), ("son 15.000", "U$S99.000"),
+                              ("queda en 8% y at 8%", "at 20%"), ("va a las 8 sucursales", "va a las 20 sucursales"), ("diez por ciento", "El 100 %"), ("quince mil", "noventa mil"), ("son 15.000", "USD99.000"), ("son 15.000", "U$S99.000"), ("son 15.000", "PYG99.000"),
                               ("el quince de marzo", "el dieciséis de marzo"), ("a las ocho y media", "a las nueve y media")):
             self.assertTrue(numbers.Source(said).lacks(written, "es"), written)
 
@@ -140,6 +152,9 @@ class CheckTest(unittest.TestCase):
         # a denial the copy left out is shown to the person
         (found,) = check(RULE | {"text": "Es de Finanzas.", "quote": "necesitan aprobación de Finanzas"}, turns=said).findings
         self.assertTrue(found["quote"].startswith("no necesitan"), found["quote"])
+        with self.assertRaises(qa.QAError):  # unless it is in the middle of what was copied
+            check(RULE | {"text": "Es de Finanzas.", "quote": "Las facturas de los proveedores necesitan aprobación de Finanzas"},
+                  turns=said)
         # and a figure said, of something else, is told
         (found,) = check(RULE | {"text": "Las de más de veinte mil las aprueba Finanzas.",
                                  "quote": "Arriba de quince mil dólares lo tiene que aprobar"}, turns=said).findings

@@ -166,6 +166,7 @@ class Said:
         with as many words more at each end as the copy has others there, and
         with the negation said just before in the same sentence, if any."""
         every = [(at, *word) for at in there for word in self.words[at]]
+        inside = _denies([word[1] for word in every[places[0]:places[-1] + 1]])
         first, last = max(0, places[0] - before), min(len(every) - 1, places[-1] + after)
         for before in range(max(0, first - _BESIDE), first):
             if every[before][0] == every[first][0] and _denies([word[1] for word in every[before:before + 2]][:2], 1) \
@@ -181,7 +182,7 @@ class Said:
                 start -= text[:start].endswith(("¿", "¡"))
                 end += text[end:end + 1] in ("?", "!", ".")
                 parts.append(text[start:end])
-        return every[first][0], records.one_line(" ".join(parts), SAID_CHARS)
+        return every[first][0], records.one_line(" ".join(parts), SAID_CHARS), inside
 
     def _search(self, wanted, order, need, spans=(1, 2, 3)):
         counted = collections.Counter(wanted)
@@ -207,9 +208,9 @@ class Said:
                              max(1, math.ceil(qa.QUOTE_MATCH * len(wanted))))
         if found is None:
             return None
-        said = qa.plain_words(found[1])
-        denied = _denies(said) == _denies(wanted) or set(wanted) <= set(said)
-        return found if denied and not any(numbers.Source(found[1]).lacks(quote, one) for one in ("es", "en")) else None
+        at, said, denied = found
+        changed = denied != _denies(wanted) or any(numbers.Source(said).lacks(quote, one) for one in ("es", "en"))
+        return None if changed else (at, said)
 
     def answer(self, reply, after, near):
         """(the turn, its words) where another person says all of that soon after the turn `after`, or None."""
@@ -218,7 +219,8 @@ class Said:
         last = bisect.bisect_right([turn[0] for turn in self.turns], start + REPLY_SECONDS)
         order = sorted((at for at in range(after + 1, last) if not speaker or self.turns[at][1] != speaker),
                        key=lambda at: abs(self.turns[at][0] - near))
-        return self._search(wanted, order, len(wanted)) if 0 < len(wanted) <= QUOTE_MOST else None
+        found = self._search(wanted, order, len(wanted)) if 0 < len(wanted) <= QUOTE_MOST else None
+        return found and found[:2]
 
 
 # ── The request ───────────────────────────────────────────────────────────────
@@ -322,7 +324,13 @@ def _conflict(entry, finding, known, source, language):
     return finding, other["id"], question, here, there
 
 
-def check_answer(answer, turns, report, known, language, final=True):
+def material_of(report, turns):
+    """What an answer is checked against: (all the text, the transcript to look in, what it gives)."""
+    material = "\n".join([report, *(text for _, _, text in turns)])
+    return material, Said(turns), numbers.Source(material)
+
+
+def check_answer(answer, turns, report, known, language, final=True, against=None):
     """What a model answered, as Found, or QAError. An item that does not
     hold is left out and counted; unless the answer is the last one asked for
     (`final`), one of which more than half does not hold is refused, to be
@@ -331,8 +339,7 @@ def check_answer(answer, turns, report, known, language, final=True):
     items = qa.parse_json(answer, what).get("findings")
     if not isinstance(items, list):
         raise qa.QAError("memory.answer.no_list")
-    material = "\n".join([report, *(text for _, _, text in turns)])
-    said, source = Said(turns), numbers.Source(material)
+    material, said, source = against or material_of(report, turns)
     by_key = dict(known)
     there = {(one["kind"], records.same(one["text"])) for one in by_key.values()}
     found, wrong, repeated = Found([], []), [], 0
@@ -370,10 +377,11 @@ def ask(meeting, report, turns, memory, language, *, channel, counters, max_cost
     person's ChatGPT, or a key (providers.KeyChannel)."""
     known, uncompared = compared(memory)
     payload, tries = build_payload(meeting, report, turns, known, language), []
+    against = material_of(report, turns)  # before asking: what cannot be read fails with nothing paid
 
     def check(answer):
         tries.append(answer)
-        return check_answer(answer, turns, report, known, language, final=len(tries) > 1)
+        return check_answer(answer, turns, report, known, language, final=len(tries) > 1, against=against)
 
     found = gemini.call_checked(
         channel.url, "", payload, check, 0.0 if channel.free else worst_cost(channel.model, payload),

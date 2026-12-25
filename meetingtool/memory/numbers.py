@@ -76,7 +76,9 @@ _WHOLE_HOUR = re.compile(r"\b(?:(?:a|desde|hasta|para|de) las?|at|until) (\d{1,2
                          r"(?<![\d:.,])(\d{1,2}) ?(?:am|pm|a\.m\.|p\.m\.|o'clock)", re.I)
 _BETWEEN = re.compile(r"\b(?:de|from) (\d{1,2}) (?:a|to) (\d{1,2})(?![\d:.,]*\d)", re.I)
 # An amount stuck to its currency, "USD15.000", which figures_in would take for a code.
-_CURRENCY = re.compile(r"(?<![^\W_])(usd|u\$[sd]|us\$|ars|ar\$|eur|mxn|clp|cop|uyu|pen|brl|gbp)(?=\d)", re.I)
+_CURRENCY = re.compile(r"(?<![^\W_])(usd|u\$[sd]|us\$|ars|ar\$|eur|mxn|clp|cop|uyu|pen|brl|gbp)(?=\d)"
+                       r"|(?<![\w$])([^\W\d_]+\$?)(?=\d{1,3}(?:[.,]\d{3})+(?!\w))", re.I)
+_FRACTIONS = {"½": "5", "¼": "25", "¾": "75"}  # "1½ millones", "½ millón"
 # What is counted with a half said after it: "dos años y medio".
 _UNITS = set("ano anos mes meses semana semanas dia dias hora horas minuto minutos punto puntos metro metros kilo kilos "
              "year years month months week weeks day days hour hours minute minutes point points".split())
@@ -164,7 +166,7 @@ class _Reader:
                 value, at = 1, at + 1
             elif word in _ZERO:
                 value, at = 0, at + 1
-            elif (word[:1].isdigit() and ":" not in word and self.at(at + 1) in scales  # "15 mil", and not "en 2026 mil"
+            elif (re.fullmatch(r"\d+(?:[.,]\d+)*", word) and self.at(at + 1) in scales  # "15 mil", and not "en 2026 mil"
                   and (self.at(at + 1) != words.thousand or qa.number(word) < 1000)):
                 value, at = qa.number(word), at + 1
         if value is not None:
@@ -248,12 +250,13 @@ def _with_half(reader, at):
 def digits(text, language):
     """A text with its numbers, its dates and its times said in words written
     with digits. "un" and "one" alone are left: they are mostly an article."""
-    text = _CURRENCY.sub(r"\1 ", unicodedata.normalize("NFC", text))
+    text = _CURRENCY.sub(lambda one: one.group() + " ", unicodedata.normalize("NFC", text))
+    text = re.sub(r"((?:\d+ ?)?)([½¼¾])", lambda one: f"{one.group(1).strip() or 0}.{_FRACTIONS[one.group(2)]}", text)
     found = list(_WORD.finditer(text))
     words = [_plain(one.group()) for one in found]
     reader, parts, copied, at = _Reader(words, language), [], 0, 0
     while at < len(words):
-        if words[at] not in reader.of.starts and not words[at][0].isdigit():
+        if words[at] not in reader.of.starts and not words[at][:1].isdigit():
             at += 1
             continue
         said, after = None, at
