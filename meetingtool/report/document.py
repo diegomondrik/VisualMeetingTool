@@ -92,11 +92,11 @@ FRAME_REF = re.compile(r"\[(frame_\d+_t(\d{2})-(\d{2})-(\d{2})\.jpg)\]")
 FRAME_LIKE = re.compile(r"\bframes?_", re.IGNORECASE)
 # As the summary's own check reads a heading (meetingtool.summary.writer):
 # up to the text, the space after the hashes is optional.
-HEADING = re.compile(r"^(#{1,6})\s*(\S.*?)\s*#*\s*$")
+HEADING = re.compile(r"^(#{1,6})\s*(\S(?:.*[^\s#])?)[\s#]*$")
 BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 NUMBERED = re.compile(r"^(\s*)(\d+)[.)]\s+(.*)$")
 RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
-TABLE_SEPARATOR = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
+TABLE_SEPARATOR = re.compile(r"[\s:|-]+")
 INLINE = re.compile(r"(\*\*[^*]+\*\*|__[^_]+__|\*[^*\s][^*]*\*|`[^`]+`)")
 
 LABELS = {
@@ -667,7 +667,7 @@ def _borders(table):
 
 def _table(document, lines, mention):
     rows = [[cell.strip() for cell in line.strip().strip("|").split("|")]
-            for line in lines if not TABLE_SEPARATOR.match(line)]
+            for line in lines if not TABLE_SEPARATOR.fullmatch(line)]
     if not rows:
         return
     width = max(len(row) for row in rows)
@@ -750,6 +750,25 @@ def _body_images(document):
         if target:
             digests.append(hashlib.sha256(document.part.related_parts[target].blob).hexdigest())
     return digests
+
+
+def embedded_frames(path):
+    """{name: JPEG bytes} of the frames a report holds, by the name each
+    picture was given when it was put there, which Word keeps: an image added
+    by hand is never taken for one. {} if the report cannot be read."""
+    found = {}
+    try:
+        document = docx.Document(str(path))
+        for picture in document.element.body.iter(qn("pic:pic")):
+            name = next((one.get("name") or "" for one in picture.iter(qn("pic:cNvPr"))), "")
+            target = next((one.get(qn("r:embed")) for one in picture.iter(qn("a:blip"))), None)
+            if target and FRAME_REF.fullmatch(f"[{name}]"):
+                blob = document.part.related_parts[target].blob
+                if blob[:2] == b"\xff\xd8":
+                    found[name] = blob
+    except Exception:  # noqa: BLE001 - the person's file, maybe changed in Word: whatever is wrong with it
+        return {}
+    return found
 
 
 def check_active_content(path):

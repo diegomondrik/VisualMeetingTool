@@ -293,7 +293,7 @@ def compare(task, current, candidate, judges, meetings, out, max_cost):
 
 def main(arguments=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--task", required=True, choices=models.TASKS)
+    parser.add_argument("--task", required=True, choices=("summary", "reading", "register"))
     parser.add_argument("--current", required=True)
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--judge", required=True, action="append")

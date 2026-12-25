@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "revision": 1,
-  "updated": "2026-12-24",
+  "revision": 2,
+  "updated": "2026-12-25",
   "models": [
     {"id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "provider": "openai", "prices": [["2000-01-01", 2.0, 10.0]],
      "tasks": {"summary": {"key": "tested", "chatgpt": "tested"}}},
@@ -11,15 +11,21 @@
     {"id": "claude-opus-5-6", "label": "Claude Opus 5.6", "provider": "anthropic", "prices": [["2000-01-01", 4.0, 20.0]],
      "tasks": {"summary": {"key": "untested"}}},
     {"id": "claude-sonnet-5-6", "label": "Claude Sonnet 5.6", "provider": "anthropic",
-     "prices": [["2000-01-01", 2.0, 10.0]], "tasks": {"summary": {"key": "untested"}}},
+     "prices": [["2000-01-01", 2.0, 10.0]], "tasks": {"summary": {"key": "untested"}, "review": {"key": "untested"}}},
     {"id": "gemini-flash-latest", "label": "Gemini Flash", "provider": "gemini",
      "prices": [["2000-01-01", 0.75, 3.75], ["2027-01-01", 1.5, 7.5]],
-     "tasks": {"summary": {"key": "tested"}, "reading": {"key": "tested"}, "register": {"key": "tested"}}}
+     "tasks": {"summary": {"key": "tested"}, "reading": {"key": "tested"}, "register": {"key": "tested"},
+               "review": {"key": "tested"}}},
+    {"id": "gpt-6.3-astra", "label": "GPT-6.3 Astra", "provider": "openai", "prices": [["2000-01-01", 8.0, 40.0]],
+     "tasks": {"review": {"key": "untested", "chatgpt": "tested"}}}
   ],
   "recommended": {
-    "combined": {"summary": "gpt-6.1-sol", "reading": "gemini-flash-latest", "register": "gemini-flash-latest"},
-    "keys": {"summary": "gpt-6.1-sol", "reading": "gemini-flash-latest", "register": "gemini-flash-latest"},
-    "chatgpt": {"summary": "gpt-6.1-sol", "reading": "gpt-6.2-sol", "register": "gpt-6.2-sol"}
+    "combined": {"summary": "gpt-6.1-sol", "reading": "gemini-flash-latest", "register": "gemini-flash-latest",
+                 "review": "gpt-6.3-astra"},
+    "keys": {"summary": "gpt-6.1-sol", "reading": "gemini-flash-latest", "register": "gemini-flash-latest",
+             "review": "gemini-flash-latest"},
+    "chatgpt": {"summary": "gpt-6.1-sol", "reading": "gpt-6.2-sol", "register": "gpt-6.2-sol",
+                "review": "gpt-6.3-astra"}
   },
   "successors": {"claude-opus-5-5": "claude-opus-5-6", "claude-sonnet-5-5": "claude-sonnet-5-6"},
   "reviewed": {"openai": [6, 3], "anthropic": [5, 6], "gemini": [3, 8]}

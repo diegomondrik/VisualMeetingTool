@@ -3,7 +3,7 @@ date (WI-3.0.0-5).
 
 The list is data: catalog.json, next to this file. It says each model's price,
 what it may be used for (a task: the summary, reading the frames, the question
-register), through what (the person's key or their ChatGPT subscription) and
+register, reviewing a stretch), through what (the person's key or their ChatGPT subscription) and
 whether that was tested; and which one is recommended for each way of paying.
 A model enters it after a comparison (tools/compare_models.py) and with the
 owner's signature, as any other change of the repository.
@@ -40,14 +40,15 @@ TOP_PRICE = 1000.0
 LOWEST_PRICE = 0.01
 LEAST_OF_OWN = 0.25  # a fetched price under this part of the one this version carries is taken for a mistake
 
-TASKS = ("summary", "reading", "register")
+TASKS = ("summary", "reading", "register", "review")
 ROUTES = ("key", "chatgpt")
 STATES = ("tested", "untested")
 PROVIDERS = ("openai", "anthropic", "gemini")
 FAMILIES = {"openai": "gpt-", "anthropic": "claude-", "gemini": "gemini-"}  # how each one's ids start
 # For each way of paying, how each task is reached, and with which providers ("" is any).
 WAYS = {
-    "combined": {"summary": ("chatgpt", "openai"), "reading": ("key", "gemini"), "register": ("key", "gemini")},
+    "combined": {"summary": ("chatgpt", "openai"), "reading": ("key", "gemini"), "register": ("key", "gemini"),
+                 "review": ("chatgpt", "openai")},
     "chatgpt": {task: ("chatgpt", "openai") for task in TASKS},
     "claude": {task: ("key", "anthropic") for task in TASKS},
     "keys": {task: ("key", "") for task in TASKS},
@@ -148,8 +149,9 @@ def _entry(item, number):
         _need(isinstance(routes, dict) and routes and all(
             route in ROUTES and state in STATES for route, state in routes.items()), f"{where}.tasks.{task}")
         _need("chatgpt" not in routes or item["provider"] == "openai", f"{where}.tasks.{task}")
-        # What a key asks of OpenAI outside the summary is not written (providers.Provider.from_gemini).
-        _need("key" not in routes or item["provider"] != "openai" or task == "summary", f"{where}.tasks.{task}")
+        # The frames and the register are not asked of OpenAI with a key: nobody measured what they cost.
+        _need("key" not in routes or item["provider"] != "openai" or task in ("summary", "review"),
+              f"{where}.tasks.{task}")
         kept[task] = dict(routes)
     return Entry(model_id, label, item["provider"], _prices(item.get("prices"), f"{where}.prices"), kept)
 

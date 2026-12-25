@@ -276,6 +276,25 @@ RECORDING_RULE = ("Before the first heading, write one line, exactly one of: " +
     f"\"RECORDING: {value}\"" for value in RECORDING_VALUES) + ". A recording starts mid-conversation when its first "
     "words continue a conversation already going (no greeting or opening; a question or an answer about something "
     "not mentioned before); it ends mid-conversation when it stops before the meeting closes.")
+# What the summary leaves for the person to look at again (WI-3.0.0-6): asked for in the same answer, so it costs
+# nothing more, and taken out of the text as the RECORDING line is.
+ALERTS_NAME = "review-alerts.json"
+MOST_ALERTS = 5
+ALERT_CHARS = 200
+ALERT_LINE = re.compile(r"^[ \t>*_`-]*UNSEEN\s*:\s*\[?(\d{1,2}(?::\d{2}){1,2})\]?\s*\|([^|\n]+)\|[ \t]*(\S(?:.*[^\s*_`])?)[ \t*_`]*$",
+                        re.MULTILINE | re.IGNORECASE)
+# Badly written ones go too, but only in capitals: "Unseen: the approval screen" can be a line of the report.
+_ALERT_LEFT = re.compile(r"^[ \t>*_`-]*(?:UNSEEN[ \t]*:.*|(?i:unseen)[ \t]*:[ \t]*\[?\d{1,2}:\d{2}[^|\n]*\|[^|\n]*\|.*)$\n?",
+                         re.MULTILINE)
+ALERT_RULE = (
+    f"Right after that line, and also before the first heading, write one line for each moment, {MOST_ALERTS} at most, "
+    "where the summary had to leave something out that seeing the screen again would settle: someone pointed at "
+    "something without naming it (\"this amount\", \"that one\") and nothing says what it was, or something came up on "
+    "screen (a warning, an error, a value) that nobody explained and could not be read. Exactly like this:\n"
+    "UNSEEN: [HH:MM:SS] | <the heading of the section where it belongs, copied> | <one short sentence saying what is "
+    "not known>\n"
+    "The time is the one of the transcript. Write no figure, name or guess of what it could be, and no frame name. "
+    "Only what matters to understand a decision, a rule or a figure; if there is nothing, write none of these lines.")
 NOTICE_KEYS = {"starts-mid-conversation": "summary.notice.starts", "ends-mid-conversation": "summary.notice.ends",
                "starts-and-ends-mid-conversation": "summary.notice.both"}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -479,6 +498,22 @@ def take_recording_line(text):
         return None, text
     line = found[0]
     return line.group(1).lower(), (text[:line.start()] + text[line.end():]).lstrip("\n")
+
+
+def take_alert_lines(text):
+    """([{"second", "section", "text"}], text without them) for the UNSEEN lines."""
+    found = []
+    for match in ALERT_LINE.finditer(text):
+        second = sum(int(part) * 60 ** power for power, part in enumerate(reversed(match.group(1).split(":"))))
+        found.append({"second": second, "section": match.group(2).strip("*_` "),
+                      "text": " ".join(match.group(3).split())[:ALERT_CHARS]})
+    return found[:MOST_ALERTS], _ALERT_LEFT.sub("", text)
+
+
+def keep_alerts(frames_dir, alerts):
+    """Keep what the person may look at again next to the summary."""
+    kept = [{"id": f"a{number}", **alert} for number, alert in enumerate(alerts, start=1)]
+    disk.write_text(Path(frames_dir) / ALERTS_NAME, json.dumps(kept, ensure_ascii=False, indent=2) + "\n")
 
 
 def recording_notice(value, language, notes=False):
@@ -729,7 +764,7 @@ def build_prompt(turns, frames_reading, language, meeting_type=None, knowledge="
     if notes:
         lines += [NOTES_RULE.format(author=author, heading=NOTES_HEADING[language],
                                     origin=NOTES_ORIGIN[language].format(author=author)), ""]
-    lines += [RECORDING_RULE, "", "Use exactly these section headings, in this order, each once, as '## <heading>':", ""]
+    lines += [RECORDING_RULE, "", ALERT_RULE, "", "Use exactly these section headings, in this order, each once, as '## <heading>':", ""]
     for heading, guide in _sections(language, meeting_type, author, conversation_only):
         lines.append(f"## {heading}\n{guide}")
     lines.append(f"## {KEY_POINTS[language]}\n3 to 8 bullet points ('- '), one line each: what the project must "
@@ -771,6 +806,10 @@ def _heading_positions(text, heading):
     pattern = re.compile(r"^#{1,4}\s*[*_]*\s*(?:\d+[.)]\s*)?" + re.escape(heading) + r"\s*:?\s*[*_]*\s*:?\s*$",
                          re.MULTILINE | re.IGNORECASE)
     return [match.start() for match in pattern.finditer(text)]
+
+
+def has_heading(text, heading):
+    return bool(_heading_positions(text, heading))
 
 
 def section_text(text, heading):
@@ -951,7 +990,8 @@ def check_summary(answer, headings, language, frame_names=None, praise=True):
         finish = candidate.get("finishReason")
     except (KeyError, IndexError, TypeError, AttributeError) as error:
         raise SummaryError("gemini.no_text", kind=type(error).__name__) from None
-    text = separate_frames(text)
+    answered = separate_frames(text)
+    text = take_alert_lines(answered)[1]
     if finish != "STOP":
         raise SummaryError("summary.unfinished", finish=finish)
     found = []
@@ -985,7 +1025,7 @@ def check_summary(answer, headings, language, frame_names=None, praise=True):
     check_language(text, headings, language)
     if frame_names is not None:
         check_frames(text, frame_names)
-    return text
+    return answered
 
 
 def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
@@ -1077,6 +1117,7 @@ def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, t
                                lambda sent, error: revise(sent, error, provider, conversation_only), keep=frames_dir / gemini.KEPT_DIR,
                                provider=provider, prices=spec.prices, check_kept=check_kept, channel=channel)
     gemini.check_estimate(counters)
+    alerts, text = take_alert_lines(text)
     recording_value, text = take_recording_line(text)
     text = mark_praise_and_lists(text, language, selling)
     text = mark_unsaid_figures(text, language, said_figures(turns, date, notes_text, project_context(knowledge)))
@@ -1087,6 +1128,7 @@ def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, t
         text = f"**{texts.Message('summary.notice.conversation').text(language)}**\n\n{text.strip()}"
     output = frames_dir / OUTPUT_NAME
     disk.write_text(output, text.strip() + "\n")
+    keep_alerts(frames_dir, [alert for alert in alerts if alert["second"] <= turns[-1][0] + 60])
     meeting_id = ""
     if project:
         executive = section_text(text, SECTIONS[language][0])

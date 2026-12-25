@@ -88,6 +88,8 @@ function apiForms() {
       try {
         const answer = await send(form.dataset.api, fields(form));
         if (form.dataset.then === "project") window.location.href = "/p/" + encodeURIComponent(answer.id);
+        else if (form.dataset.then === "job") window.location.href = "/job/" + encodeURIComponent(answer.job);
+        else if (form.dataset.go) window.location.href = form.dataset.go;
         else window.location.reload();
       } catch (error) {
         say(form, error.message, true);
@@ -340,7 +342,9 @@ function drawJob(place, job) {
     seconds: Math.round(job.seconds) }) +
     (job.before_usd ? " " + text("js.spent_before", { before: money(job.before_usd) }) : "");
   place.appendChild(spent);
-  if (job.state === "done") {
+  if (job.kind === "review" && job.state !== "running" && job.state !== "paused") {
+    reviewEnd(place, job);
+  } else if (job.state === "done") {
     const done = document.createElement("p");
     const link = document.createElement("a");
     link.className = "button";
@@ -368,6 +372,22 @@ function drawJob(place, job) {
     back.textContent = text("js.retry");
     place.appendChild(back);
   }
+}
+
+// A stretch that was looked at: what was found has its own page; a failure leaves the report as it was.
+function reviewEnd(place, job) {
+  const meeting = "/p/" + encodeURIComponent(job.project) + "/m/" + encodeURIComponent(job.meeting);
+  if (job.state === "done") {
+    window.location.replace(meeting + "/review/" + encodeURIComponent(job.review));
+    return;
+  }
+  place.appendChild(element("p", text("js.review.failed_at", { stage: job.failed_stage, error: job.error }), "bad"));
+  for (const detail of job.detail || []) {
+    place.appendChild(element("p", text("js.detail", { detail: detail }), "hint detail"));
+  }
+  const back = element("a", text("js.see_meeting"), "button");
+  back.href = meeting;
+  place.appendChild(back);
 }
 
 // The buttons of a run that waits: each sends what the person chose.

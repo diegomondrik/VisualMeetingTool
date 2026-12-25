@@ -37,11 +37,11 @@ LANGUAGE_KEYS = {"es": "app.language.es", "en": "app.language.en"}
 DROPPED_KEYS = {("index", True): "app.template.dropped_index_one", ("index", False): "app.template.dropped_index",
                 ("marker", True): "app.template.dropped_marker_one", ("marker", False): "app.template.dropped_marker"}
 
-_HEADING = re.compile(r"^(#{1,6})\s*(\S.*?)\s*#*\s*$")
+_HEADING = re.compile(r"^(#{1,6})\s*(\S(?:.*[^\s#])?)[\s#]*$")
 _BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _NUMBERED = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
-_SEPARATOR = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
+_SEPARATOR = re.compile(r"[\s:|-]+")
 _FRAME = re.compile(r"\[(frame_\d+_t(\d{2})-(\d{2})-(\d{2})\.jpg)\]")
 
 
@@ -523,10 +523,12 @@ def loose_crumbs(view):
     return f"<a href=\"/\">{view.t('app.nav.projects')}</a> › {view.t('app.loose.title')} ›"
 
 
-def result_page(view, title, crumbs, record, result, file_base, open_target, project_id="", video=None):
+def result_page(view, title, crumbs, record, result, file_base, open_target, project_id="", video=None, review="",
+                edit=""):
     """A meeting's screen: `record` is its project record (None for a loose
     result), `result` what its folder holds (None when it has no folder),
-    `video` what media.video says of it."""
+    `video` what media.video says of it, `review` the block of what can be
+    looked at again and `edit` where its report is corrected (review_pages)."""
     parts = [f"<p class=\"crumbs\">{crumbs}</p><h1>{e(title)}</h1>"]
     if record is not None:
         facts = [record.get("date", ""), view.name(TYPE_KEYS, record.get("meeting_type"), "")]
@@ -540,9 +542,11 @@ def result_page(view, title, crumbs, record, result, file_base, open_target, pro
             f"<p class=\"actions\"><button type=\"button\" data-open=\"{e(open_target)}\">"
             f"{view.t('app.result.open_word')}</button> "
             f"<a class=\"button secondary\" href=\"{e(file_base)}summary.docx\" download>"
-            f"{view.t('app.result.download_word')}</a><span class=\"message\" role=\"status\"></span></p>")
+            f"{view.t('app.result.download_word')}</a>"
+            + (f"<a class=\"button secondary\" href=\"{e(edit)}\">{view.t('app.edit.title')}</a>" if edit else "") +
+            "<span class=\"message\" role=\"status\"></span></p>")
     if record is not None and video is not None:
-        parts.append(_media_block(view, record, result, project_id, video))
+        parts += [review, _media_block(view, record, result, project_id, video)]
     if result:
         parts.append(_cost_block(view, result.get("run")))
         frame_url = {name: f"{file_base}{name}" for name in result["frames"]}
@@ -729,8 +733,23 @@ def _chatgpt_block(view, payment):
     return f"<section class=\"card\"><h2>{view.t('app.chatgpt.title')}</h2>{said}{check}{notice}</section>"
 
 
+def _reviews_block(view, mode, cap, most, company):
+    """What is done with what a report says it could not know (WI-3.0.0-6)."""
+    ways = "".join(
+        f"<label class=\"way\"><input type=\"radio\" name=\"reviews\" value=\"{value}\"{' checked' if value == mode else ''}>"
+        f"<b>{view.t(name)}{' <small>(' + view.t('app.payment.recommended') + ')</small>' if value == 'ask' else ''}</b>"
+        f"<span class=\"hint\">{what}</span></label>"
+        for value, name, what in (
+            ("ask", "app.reviews.ask", view.t("app.reviews.ask_what")),
+            ("auto", "app.reviews.auto", view.t("app.reviews.auto_what", cap=view.money(cap), most=most, company=company))))
+    return (f"<section class=\"card\"><h2>{view.t('app.reviews.title')}</h2>"
+            f"<form data-api=\"/api/reviews\" data-then=\"reload\">{ways}<button type=\"submit\">"
+            f"{view.t('app.reviews.save')}</button><p class=\"message\" role=\"status\"></p></form></section>")
+
+
 TASK_KEYS = {"summary": "app.model.task.summary", "reading": "app.model.task.reading",
-             "register": "app.model.task.register"}
+             "register": "app.model.task.register",
+             "review": "app.model.task.review"}
 
 
 def _lost_block(view, lost):
@@ -831,7 +850,7 @@ def _key_block(view, provider, length):
 
 
 def settings_page(view, key_lengths, company, template_info=None, template_problem="", shown=None,
-                  payment=None, caps=None, month=None, caps_problem=None):
+                  payment=None, caps=None, month=None, caps_problem=None, reviews=("ask", 3, "")):
     """`key_lengths` is each provider's saved key length (0 for none), by
     provider name; a number alone is Gemini's (as before amendment 1)."""
     if not isinstance(key_lengths, dict):
@@ -859,6 +878,7 @@ def settings_page(view, key_lengths, company, template_info=None, template_probl
             + _language_block(view) + _company_block(view, company)
             + _payment_block(view, way) + (_chatgpt_block(view, payment) if subscription else "")
             + _models_block(view, chosen, way, (shown or {}).get("lost")) + _found_block(view, (shown or {}).get("found"), way)
+            + _reviews_block(view, reviews[0], (caps or spending.CAPS)["reviews"], *reviews[1:])
             + _caps_block(view, caps or spending.CAPS, caps_problem)
             + _month_block(view, caps or spending.CAPS, month or {"month": spending.this_month(), "projects": []})
             + f"<section class=\"card\"><h2>{view.t('app.key.title')}</h2>"

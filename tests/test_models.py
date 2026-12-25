@@ -21,9 +21,10 @@ from tests.test_reading import answer_for
 
 OWN = json.loads(models.BUILT_IN.read_text(encoding="utf-8"))
 SONNET = "claude-sonnet-5-6"
+NEXT = OWN["revision"] + 1
 
 
-def with_claude(revision=2):
+def with_claude(revision=NEXT):
     """The list with what lets one Anthropic key do everything."""
     data = copy.deepcopy(OWN) | {"revision": revision}
     sonnet = next(item for item in data["models"] if item["id"] == SONNET)
@@ -32,7 +33,7 @@ def with_claude(revision=2):
     return data
 
 
-def with_new_summary(revision=2):
+def with_new_summary(revision=NEXT):
     """The list with a new recommended model for the summary."""
     data = copy.deepcopy(OWN) | {"revision": revision}
     data["models"].append({"id": "gpt-7-sol", "label": "GPT-7 Sol", "provider": "openai",
@@ -43,10 +44,11 @@ def with_new_summary(revision=2):
     return data
 
 
-def without(model_id, revision=2, successors=None):
+def without(model_id, revision=NEXT, successors=None):
     """The list with one model taken out of the summary, and whole if it did nothing else."""
     data = copy.deepcopy(OWN) | {"revision": revision, "successors": successors or {}}
     next(item for item in data["models"] if item["id"] == model_id)["tasks"].pop("summary")
+    next(item for item in data["models"] if item["id"] == model_id)["tasks"].pop("review", None)
     data["models"] = [item for item in data["models"] if item["tasks"]]
     return data
 
@@ -219,11 +221,11 @@ class FindTest(Running):
             with self.subTest(old=old):
                 providers.use(models.built_in())
                 company.set_models(self.data, {"summary": old})
-                self.find(without(old, 2 + number, successors), gemini=[])
+                self.find(without(old, NEXT + number, successors), gemini=[])
                 self.assertEqual(company.summary_model(self.data), new)
                 said = f"{label} se retiró de la lista. Ahora se usa {providers.MODELS[new].label}."
                 self.assertIn(said, self.settings_text())
-                self.find(without(old, 2 + number, successors), gemini=[])
+                self.find(without(old, NEXT + number, successors), gemini=[])
                 self.assertIn(said, self.settings_text())  # until another one is chosen
         self.api("/api/models", {"summary": "gpt-6.1-sol"})
         self.assertNotIn("se retiró", self.settings_text())
@@ -265,7 +267,7 @@ class FindTest(Running):
 
     def test_if_the_settings_cannot_be_kept_the_list_goes_back(self):
         path = self.data / models.FETCHED_NAME
-        for revision in (2, 3):  # without a list from before, and with one
+        for revision in (NEXT, NEXT + 1):  # without a list from before, and with one
             before = path.read_bytes() if path.exists() else None
             data = with_new_summary(revision)
             with mock.patch.object(company, "_write", side_effect=OSError("full")), self.assertRaises(OSError):
@@ -294,13 +296,13 @@ class FindTest(Running):
 
     def test_a_price_that_would_turn_the_caps_off_is_refused(self):
         for price in (1e-9, 0.02):
-            data = copy.deepcopy(OWN) | {"revision": 2}
+            data = copy.deepcopy(OWN) | {"revision": NEXT}
             next(item for item in data["models"] if item["id"] == "gpt-6.1-sol")["prices"] = [["2000-01-01", price, price]]
             with self.subTest(price=price), self.assertRaises(models.CatalogError):
                 models.fetch(models.built_in(), published(data))
 
     def test_a_price_of_today_is_not_taken_for_the_one_of_later(self):
-        data = copy.deepcopy(OWN) | {"revision": 2}
+        data = copy.deepcopy(OWN) | {"revision": NEXT}
         flash = next(item for item in data["models"] if item["id"] == gemini.MODEL)
         flash["prices"] = [["2000-01-01", *(price / 4 for price in flash["prices"][0][1:])]]
         self.assertGreater(len(next(item for item in OWN["models"] if item["id"] == gemini.MODEL)["prices"]), 1)
@@ -316,11 +318,11 @@ class FindTest(Running):
     def test_a_list_without_the_way_of_paying_in_use_is_refused(self):
         self.find(with_claude(), gemini=[])
         self.api("/api/payment", {"payment": "claude"})
-        without = with_claude(3)
+        without = with_claude(NEXT + 1)
         del without["recommended"]["claude"]
         self.app.fetch_models = published(without, gemini=[])
         self.api("/api/models/find", {}, expect=400)
-        self.assertEqual((company.payment(self.data), models.load(self.data).revision), ("claude", 2))
+        self.assertEqual((company.payment(self.data), models.load(self.data).revision), ("claude", NEXT))
 
     def test_the_way_of_paying_with_claude_appears_when_the_list_allows_it(self):
         if "claude" in models.built_in().ways():
