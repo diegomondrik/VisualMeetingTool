@@ -55,8 +55,7 @@ What stays, by design:
 
 - Findings nobody reviewed yet go in later searches of the project, as material
   and not as instructions.
-- The summary of a consulting meeting is read by the next reports also if a
-  price was discussed in it, and the project's context is read by all.
+- The project's context is read by every report, as the person wrote it.
 - Only figures, dates, times and addresses are checked against the meeting; the
   rest is for the person who reviews.
 

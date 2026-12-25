@@ -468,7 +468,7 @@ class TopicTest(Kept):
 
     def sale(self, **more):
         return store.add_meeting(self.data, self.project, "Negociación Acme", "2026-11-03", "negotiation",
-                                 summary="El margen es del 40 %.", key_points=["Pagan a 90 días."], **more)
+                                 summary="Quieren empezar en marzo. El margen es del 40 %.", key_points=["Pagan a 90 días."], **more)
 
     def reads(self, meeting_type="requirements", meeting_class=""):
         return store.knowledge_for(self.data, self.project, meeting_type, meeting_class)
@@ -490,12 +490,36 @@ class TopicTest(Kept):
         self.assertNotIn("40 %", self.reads("presale", "consulting"))
         self.assertNotIn("40 %", self.reads(None))
 
+    def test_a_price_said_in_a_consulting_meeting_stays_in_it(self):
+        store.add_meeting(
+            self.data, self.project, "Relevamiento 9", "2026-11-20", "requirements",
+            summary="Hay 3 depósitos. El rate se cerró en 90. Si firman antes, baja a 80. Falta el manual.\n\nSe vende en cuarenta mil.",
+            key_points=["El proyecto cuesta 40.000.", "Exportar a SAP."])
+        store.add_meeting(self.data, self.project, "Precio final 777", "2026-11-21", "requirements", summary="El precio es 5.")
+        said = self.reads()
+        for kept in ("Hay 3 depósitos. Falta el manual.", "- Exportar a SAP.", "Relevamiento 9", "(what it said is kept apart)"):
+            self.assertIn(kept, said)
+        for private in ("rate", "90", "80", "cuarenta", "40.000", "777", "precio"):
+            self.assertNotIn(private, said)
+        for one in ("El rate se cerró en 90.", "Precio final 777", "El proyecto cuesta 40.000."):
+            self.assertIn(one, self.reads("presale"))
+            self.assertIn(one, store.knowledge_context(self.data, self.project))
+        kept = next(one for one in store.list_meetings(self.data, self.project) if one["title"] == "Relevamiento 9")
+        self.assertIn("El rate se cerró en 90.", kept["summary"])  # the meeting's own is not touched
+
+    def test_what_is_taken_out_of_a_summary(self):
+        for said, left in (("Se acordó el alcance.", "Se acordó el alcance."), ("Son 40k. Sigue el lunes.", "Sigue el lunes."),
+                           ("Quedó en 90 la hora", ""), ("- Hay 12 usuarios\n- Pagan a 30 días", "- Hay 12 usuarios"),
+                           ("El precio es aprox. 40 al mes. Fin.", "Fin."), ("", ""), ("USD 90. Y 80. Y listo. Son 7 áreas.", "Y listo. Son 7 áreas.")):
+            self.assertEqual(records.without_money(said), left)
+
     def test_the_class_the_person_says_counts_at_once(self):
         sale = self.sale()
         store.change_meeting(self.data, self.project, sale["id"], meeting_class="consulting")
-        self.assertIn("40 %", self.reads())
-        store.change_meeting(self.data, self.project, sale["id"], meeting_class="commercial")
+        self.assertIn("Quieren empezar en marzo.", self.reads())
         self.assertNotIn("40 %", self.reads())
+        store.change_meeting(self.data, self.project, sale["id"], meeting_class="commercial")
+        self.assertNotIn("marzo", self.reads())
 
     def test_the_reason_of_a_contradiction_with_something_commercial_is_not_read(self):
         ten, fifteen, conflict = self.against()
@@ -577,11 +601,11 @@ class TopicTest(Kept):
                      "Facturamos el 50 % al inicio", "We charge 90 per hour", "It is worth 40k", "nuestro presupuestado", "pagarían", "50 % de adelanto",
                      "les descontamos el 10 %", "pagando a 60 días", "facturado al inicio", "está costando", "sale unos 40 mil",
                      "la mensualidad", "sin cargo", "our hourly rate", "vale USD 5",
-                     "our rates are 90", "the rate is 90 per hour", "sale en 40 mil", "que nos cobre 40 mil"):
+                     "our rates are 90", "the rate is 90 per hour", "sale en 40 mil", "que nos cobre 40 mil", "El rate se cerró", "los rates del proyecto", "un rate por perfil"):
             self.assertTrue(records.speaks_of_money({"text": said}), said)
         for said in ("Un reporte semanal", "la página", "el paquete", "costumbre", "Europa", "a marginal case", "pagination",
                      "Aprobar facturas desde el teléfono", "la cuestión", "vale, seguimos", "sale el lunes", "separate", "corporate",
-                     "al costado", "cobre", "vale usar SAP", "sale usando el menú", "sale en 3 formatos", "error rate", "hourly backup",
+                     "al costado", "cobre", "vale usar SAP", "sale usando el menú", "sale en 3 formatos", "error rate", "API rate limit", "the refresh rate", "conversion rates", "hourly backup",
                      "Módulo descontinuado", "descontento", "descontrol de stock", "Adelanto de la entrega"):
             self.assertFalse(records.speaks_of_money({"text": said}), said)
         self.assertTrue(records.speaks_of_money({"text": "x", "quote": "", "reply": {"quote": "eso cuesta"}}))
@@ -1032,6 +1056,14 @@ class RememberingTest(Remembering):
         store.add_meeting(self.data, self.project, "Negociación", "2026-11-03", "negotiation", summary="El margen es del 40 %.")
         self.made(meeting_class="consulting")
         self.assertNotIn("40 %", json.dumps(self.fake.requests[0], ensure_ascii=False, default=str))
+
+    def test_the_project_shows_what_consulting_meetings_get(self):
+        store.add_meeting(self.data, self.project, "Relevamiento", "2026-11-03", "requirements",
+                          summary="Hay 3 depósitos. El rate es 90.")
+        whole = self.page(f"/p/{self.project}")
+        shared = whole[whole.index("Ver solo lo que reciben"):]
+        shared, everything = shared.split("</details>", 1)
+        self.assertTrue("3 depósitos" in shared and "rate es 90" not in shared and "rate es 90" in everything)
 
     def test_the_request_of_a_commercial_meeting_reads_it(self):
         store.add_meeting(self.data, self.project, "Negociación", "2026-11-03", "negotiation", summary="El margen es del 40 %.")

@@ -47,13 +47,18 @@ TOPICS = ("commercial", "work")
 # or capitals. They are the usual ones, not all: the person has the last word.
 _MONEY = re.compile(
     r"(?<![a-z])(?:precios?|cuest[ae]n?|cost(?:o|os|e|es|s|ar[a-z]*|ab[a-z]+|ando|ing|ly)?|margen(?:es)?|margins?"
-    r"|descuentos?|descont(?:amos|ad[oa]s?|ando|aremos)|descuent[ae]n?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|(?:hourly|daily|day|our|your) rates?|rates?(?= (?:is|are|of) [$0-9])"
+    r"|descuentos?|descont(?:amos|ad[oa]s?|ando|aremos)|descuent[ae]n?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|"
+    # "el rate", "los rates", but not those of a system
+    r"(?<!error )(?<!refresh )(?<!sample )(?<!sampling )(?<!frame )(?<!conversion )(?<!success )(?<!failure )(?<!growth )rates?(?! limit)"
     r"|valor(?: de la| por)? hora|valen?(?= ?(?:[$0-9]|us[$d]))|salen?(?= (?:a |unos )?(?:[$0-9]|us[$d])| en [0-9.,]+ (?:mil|k)(?![a-z]))|worth|inversion(?:es)?"
     r"|presupuest[a-z]+|budget[a-z]*|cotiz[a-z]+|quotations?|pric(?:e|es|ed|ing|ey)"
     r"|pag(?:o|os|a|as|an|ar[a-z]*|ab[a-z]+|ad[oa]s?|ando|amos|ue|ues|uen|uemos)|pay(?:s|ments?|ing|able)?|paid"
     r"|cobr(?!e(?![a-z]))[a-z]+|(?:nos|les|le|me|se) cobre|charg(?:e|es|ed|ing)|abon(?:o|os|a|an|ar[a-z]*|amos|ado)|factur(?:amos|an|ar[a-z]+|ad[oa]|ando|emos)|invoiced"
     r"|anticipos?|(?:de|un|con) adelanto(?! de)|mensualidad(?:es)?|sin cargo|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
     r"|dolar(?:es)?|dollars?|bucks?|pesos|euros?|usd|ars|eur|u[$]s)(?![a-z])|[$\u20ac\u00a3]")
+# An amount that does not say of what: taken out of a summary, where nobody looks at each sentence.
+_AMOUNT = re.compile(r"(?<![a-z])(?:mil|k|millon(?:es)?|thousand|millions?|(?:por|la|x) hora|per hour|an hour)(?![a-z])"
+                     r"|[0-9](?:k|m|mm)(?![a-z])")
 TEXT_CHARS = 500
 WHY_CHARS = 500
 SOURCE_CHARS = 200
@@ -544,9 +549,29 @@ def topic_said(one):
 
 def speaks_of_money(one):
     """True if a finding, or the words it comes from, has a usual word of prices, costs, margins or payments."""
-    said = " ".join((one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))).casefold()
-    plain = "".join(letter for letter in unicodedata.normalize("NFD", said) if not unicodedata.combining(letter))
-    return bool(_MONEY.search(plain))
+    return bool(_MONEY.search(_plain(" ".join((one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))))))
+
+
+def _plain(text):
+    """A text without capitals or accents."""
+    return "".join(letter for letter in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(letter))
+
+
+def without_money(text):
+    """A summary without its sentences that speak of money or of an amount,
+    nor the figures of those right after one, which may go on with it. It takes
+    out too much before too little: what is of the work is in the findings."""
+    kept = []
+    for line in text.splitlines():
+        said, after = [], False
+        for sentence in re.split(r"(?<=[.!?;:])\s+", line):
+            plain = _plain(sentence)
+            after = bool(_MONEY.search(plain) or _AMOUNT.search(plain) or after and re.search(r"[0-9]", plain))
+            if not after:
+                said.append(sentence)
+        if said or not line.strip():
+            kept.append(" ".join(said))
+    return "\n".join(kept).strip()
 
 
 def _set_apart(row, meeting, new=False):

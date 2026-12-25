@@ -75,6 +75,14 @@ def knowledge(data_dir, project_id):
         return ""
 
 
+def shared_knowledge(data_dir, project_id):
+    """What the report of a consulting meeting reads of the project."""
+    try:
+        return store.knowledge_for(data_dir, project_id)
+    except (store.ProjectError, OSError):
+        return ""
+
+
 def meeting_folder(data_dir, project_id, record):
     """The meeting's own folder, or None: only a folder under the project's
     results, named as the application names them, is followed."""

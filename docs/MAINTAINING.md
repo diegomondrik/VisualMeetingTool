@@ -64,7 +64,8 @@ What a project remembers of its meetings is `meetingtool/memory/`
   figures count as said.
 - What is commercial is kept apart: `store.knowledge_for` gives the report of a
   meeting that is not commercial the knowledge without the summaries of the
-  commercial ones and without the findings of a commercial topic
+  commercial ones, without the sentences of the others that speak of money
+  (`records.without_money`) and without the findings of a commercial topic
   (`records.topic_of`). The model proposes the topic; in a commercial meeting,
   one with a usual word of money (`records.speaks_of_money`; it does not know
   them all) is commercial whatever the model says, until a person says its

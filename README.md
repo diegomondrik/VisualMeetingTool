@@ -265,8 +265,8 @@ questions of its meetings, each with the words said, who said them and when.
 The AI proposes them at the end of a meeting, or for an earlier one when asked;
 a person confirms, corrects or discards each one, and decides when two meetings
 say different things. Each one is commercial (the deal with the client) or of
-the work: what is commercial, and the summaries of commercial meetings, are read
-only by the reports of other commercial meetings. From them the program makes a requirements document in
+the work. What is commercial, also a price said in a consulting meeting, stays
+in that meeting's report and is read later only by those of commercial meetings. From them the program makes a requirements document in
 Word, with no AI.
 
 The company's name and logo appear at the top of every screen and in the

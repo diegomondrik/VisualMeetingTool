@@ -346,6 +346,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 listed = library.meetings(data_dir, project_id)
                 return self._html(pages.project_page(view, project, listed, library.knowledge(data_dir, project_id),
                                                      jobs.kept_runs(data_dir, project_id),
+                                                     shared=library.shared_knowledge(data_dir, project_id),
                                                      **self._project_memory(view, project, listed)))
             if len(parts) == 3 and parts[2] in ("findings", "conflicts", "document"):
                 return self._get_memory(view, project, parts[2], self._query(address))

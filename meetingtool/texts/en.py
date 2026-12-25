@@ -267,7 +267,8 @@ TEXTS = {
     "app.project.new_meeting": "New meeting",
     "app.project.no_meetings": "There are no meetings yet.",
     "app.project.knowledge": "What the project already knows",
-    "app.project.knowledge_hint": "What each meeting leaves and the next one reads. The reports of consulting meetings do not read the summaries of commercial meetings, nor the commercial findings.",
+    "app.project.knowledge_hint": "What each meeting leaves and the next one reads. The reports of consulting meetings do not get what is commercial: neither commercial meetings and findings, nor the sentences of other summaries that speak of money.",
+    "app.project.knowledge_shared": "See only what consulting meetings get",
     "app.project.context": "Project context",
     "app.project.context_hint": "What every summary of this project reads first. Write who we are and who the client is, what we want to sell or do, and what must be known to read the meetings right (for example, that our demos use made-up data).",
     "app.project.context_save": "Save the context",
@@ -951,11 +952,11 @@ TEXTS = {
     "app.class.commercial": "Commercial",
     "app.class.consulting": "Consulting",
     "app.class.hint": (
-        "It is filled in from the type of meeting, and you can change it. The summary of a commercial meeting is read "
-        "only by the reports of other commercial meetings."),
+        "It is filled in from the type of meeting, and you can change it. It says what its report may read: that of a "
+        "commercial meeting reads everything of the project; that of a consulting one, no prices, rates, costs or payments."),
     "app.class.use": (
         "The summary of a commercial meeting is not read by the reports of consulting meetings. Its findings are "
-        "separated by topic: the commercial ones are kept apart, and those of the work are used in the whole project. If you change it to Consulting, every report reads its summary."),
+        "separated by topic: the commercial ones are kept apart, and those of the work are used in the whole project. If you change it to Consulting, the other reports read its summary, without the sentences that speak of money."),
     "app.topic.title": "Topic",
     "app.topic.commercial": "Commercial",
     "app.topic.work": "Of the work",

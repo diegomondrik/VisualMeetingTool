@@ -269,7 +269,8 @@ TEXTS = {
     "app.project.new_meeting": "Reunión nueva",
     "app.project.no_meetings": "Todavía no hay reuniones.",
     "app.project.knowledge": "Lo que el proyecto ya sabe",
-    "app.project.knowledge_hint": "Lo que cada reunión deja y la próxima lee. Los informes de consultoría no leen el resumen de las reuniones comerciales ni los hallazgos comerciales.",
+    "app.project.knowledge_hint": "Lo que cada reunión deja y la próxima lee. Los informes de las reuniones de consultoría no reciben lo comercial: ni las reuniones ni los hallazgos comerciales, ni las frases de otros resúmenes que hablan de dinero.",
+    "app.project.knowledge_shared": "Ver solo lo que reciben las reuniones de consultoría",
     "app.project.context": "Contexto del proyecto",
     "app.project.context_hint": "Lo que cada resumen de este proyecto lee primero. Escribí quiénes somos y quién es el cliente, qué se busca vender o hacer, y lo que hay que saber para leer bien las reuniones (por ejemplo, que nuestras demos usan datos inventados).",
     "app.project.context_save": "Guardar el contexto",
@@ -952,11 +953,11 @@ TEXTS = {
     "app.class.commercial": "Comercial",
     "app.class.consulting": "Consultoría",
     "app.class.hint": (
-        "Se completa sola según el tipo de reunión y la podés cambiar. Lo que se resume de una reunión comercial lo leen "
-        "solo los informes de otras reuniones comerciales."),
+        "Se completa sola según el tipo de reunión y la podés cambiar. Dice qué puede leer su informe: el de una "
+        "reunión comercial lee todo lo del proyecto; el de una de consultoría, nada de precios, rates, costos ni pagos."),
     "app.class.use": (
         "El resumen de una reunión comercial no lo leen los informes de las reuniones de consultoría. Sus hallazgos se "
-        "separan por tema: los comerciales quedan aparte y los del trabajo se usan en todo el proyecto. Si la pasás a Consultoría, su resumen lo leen todos."),
+        "separan por tema: los comerciales quedan aparte y los del trabajo se usan en todo el proyecto. Si la pasás a Consultoría, los demás informes leen su resumen, sin las frases que hablan de dinero."),
     "app.topic.title": "Tema",
     "app.topic.commercial": "Comercial",
     "app.topic.work": "Del trabajo",

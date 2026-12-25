@@ -14,6 +14,7 @@ affected_surfaces:
   - "docs/manual/user-manual.html"
   - "meetingtool/app/company.py"
   - "meetingtool/app/jobs.py"
+  - "meetingtool/app/library.py"
   - "meetingtool/app/memory.py"
   - "meetingtool/app/memory_pages.py"
   - "meetingtool/app/pages.py"
@@ -71,7 +72,9 @@ acceptance:
       en el trabajo 7»): each finding is commercial (the deal with the client:
       price, cost, margins, payment) or of the work, a person may change it,
       and the report of a meeting that is not commercial reads neither the
-      commercial findings nor the summaries of commercial meetings. When a report
+      commercial findings nor the summaries of commercial meetings, nor the
+      sentences about prices, rates or payments of any other summary, which
+      stay in the report of the meeting where they were said. When a report
       is corrected, the page names the findings that came from that line and
       the person decides. Deleting images leaves the findings whole. The
       project's tests pass on the pull request.

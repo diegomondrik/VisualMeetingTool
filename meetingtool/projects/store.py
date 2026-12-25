@@ -311,6 +311,7 @@ def render_knowledge(project, meetings, confirmed=(), apart=()):
     """The knowledge text for a project and its meetings, in date order, and
     what a person `confirmed` of its findings, a line each. Of the meetings
     named in `apart` it says only that there was one."""
+    # A meeting comes here with its `summary` and `key_points` as whoever reads this may see them.
     lines = [f"# Knowledge: {project['name']}", "", f"Client: {project.get('client') or '(not set)'}", "",
              "## Context", "", project.get("context") or "(none)", "", "## Meetings", ""]
     if not meetings:
@@ -330,12 +331,25 @@ def render_knowledge(project, meetings, confirmed=(), apart=()):
     return "\n".join(lines)
 
 
+def _without_money(meeting):
+    """A meeting's record with nothing that speaks of money in what it says:
+    prices and rates are spoken of in consulting meetings too."""
+    from meetingtool.memory import records  # which imports this module
+
+    summary, title = meeting.get("summary") or "", meeting["title"]
+    return meeting | {
+        "title": title if records.without_money(title) == title.strip() else "a meeting",
+        "summary": records.without_money(summary) or ("(what it said is kept apart)" if summary else ""),
+        "key_points": [point for point in meeting.get("key_points") or () if records.without_money(point) == point.strip()]}
+
+
 def _rendered(data_dir, project_id, only_work=False):
     from meetingtool.memory import records  # which imports this module
 
     meetings = list_meetings(data_dir, project_id)
+    shown = [_without_money(one) for one in meetings] if only_work else meetings
     return render_knowledge(
-        _read_record(_project_dir(data_dir, project_id) / "project.json", ("name",)), meetings,
+        _read_record(_project_dir(data_dir, project_id) / "project.json", ("name",)), shown,
         records.confirmed_lines(data_dir, project_id, meetings if only_work else None),
         {one["id"] for one in meetings if only_work and records.class_of(one) == records.CLASSES[0]})
 
@@ -351,8 +365,10 @@ def rebuild_knowledge(data_dir, project_id):
 
 def knowledge_for(data_dir, project_id, meeting_type="", meeting_class=""):
     """The knowledge the report of a meeting reads. A commercial meeting's
-    reads everything; any other one's, nothing of the commercial meetings but
-    the findings that are of the work (WI-3.0.0-7): it may go to the client."""
+    reads everything. Any other one's reads nothing of the commercial meetings
+    but the findings that are of the work, and the summaries of the others
+    without what speaks of money (WI-3.0.0-7): consultants who take no part in
+    the commercial side read it."""
     from meetingtool.memory import records  # which imports this module
 
     if records.class_of({"meeting_type": meeting_type, "meeting_class": meeting_class}) == records.CLASSES[0]:
