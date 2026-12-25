@@ -511,7 +511,9 @@ class TopicTest(Kept):
         for said, left in (("Se acordó el alcance.", "Se acordó el alcance."), ("Son 40k. Sigue el lunes.", "Sigue el lunes."),
                            ("Rates acordados:\n- Senior: 90\n- Semi: 70\n- Exportar a SAP\n- 3 áreas", "- Exportar a SAP\n- 3 áreas"),
                            ("| Rol | Rate |\n|---|---|\n| Senior | 90 |\n\nSon 3 áreas.", "Son 3 áreas."),
-                           ("Senior 90; semi 70; esos son los rates finales.", ""), ("Son 40.000 aprox. de costo.", ""),
+                           ("Senior 90; semi 70; esos son los rates finales.", ""), ("Son 40.000 aprox. de costo.", ""), ("Son 90 aprox.  de costo.", ""),
+                           ("Rates acordados:\n| Rol | Valor |\n|---|---|\n| Senior | 90 |", ""), ("Hablaron de rates.\n\n- Senior 90\n- Semi 70", ""),
+                           ("Rates:\n- Consultores:\n  - Senior 90", "- Consultores:"), ("- El rate cambia.\n- Hay 3 áreas", "- Hay 3 áreas"),
                            ("| Área | Usuarios |\n|---|---|\n| Ventas | 12 |", "| Área | Usuarios |\n|---|---|\n| Ventas | 12 |"),
                            ("Quedó en 90 la hora", ""), ("- Hay 12 usuarios\n- Pagan a 30 días", "- Hay 12 usuarios"),
                            ("El precio es aprox. 40 al mes. Fin.", "Fin."), ("", ""), ("USD 90. Y 80. Y listo. Son 7 áreas.", "Y listo. Son 7 áreas.")):
@@ -526,16 +528,20 @@ class TopicTest(Kept):
                      "Invoices are due in 30 days", "50% upfront", "Billing monthly", "a retainer", "Se vende en 40.000"):
             self.assertEqual(records.without_money(said), "", said)
         for said in ("El alcance total son 3 módulos.", "La propuesta se presenta en 2027.", "Se acordó sumar 12 usuarios.",
-                     "La entrega es el 15 de marzo.", "Se cerró el alcance.", "Hay 1.200 productos."):
+                     "La entrega es el 15 de marzo.", "Se cerró el alcance.", "Hay 1.200 productos.",
+                     "El sistema debe aprobar facturas de proveedores.", "The invoice screen needs a filter.", "El reporte mensual sale los lunes."):
             self.assertEqual(records.without_money(said), said)
         self.assertEqual(records.points_without_money(["Rates por perfil:", "Senior 90. Incluye viajes.", "Exportar a SAP",
                                                         "Fase 2.  Hay 3 áreas"]), ["Exportar a SAP", "Fase 2.  Hay 3 áreas"])
 
     def test_the_rates_of_the_project_are_commercial_in_any_meeting(self):
         for said in ("El rate senior es 90.", "Los rates del proyecto", "senior a 90/hora", "El precio del proyecto", "el precio de venta del proyecto",
-                     "los honorarios", "our hourly rate", "The price of the project"):
+                     "los honorarios", "our hourly rate", "The price of the project",
+                     "El proyecto cuesta 40.000", "El precio final del proyecto es 40.000", "El precio de la propuesta", "La tarifa senior es 90",
+                     "Cobramos 90 la hora", "Rates: senior 90", "The project costs 40,000", "The project price is 40,000"):
             self.assertTrue(records._of_the_deal({"text": said}), said)
-        for said in (RULE["text"], "El costo de proceso sube.", "El error rate del sistema", "El margen por producto", "Hay 3 listas de precios"):
+        for said in (RULE["text"], "El costo de proceso sube.", "El error rate del sistema", "El margen por producto", "Hay 3 listas de precios",
+                     "El exchange rate se toma del BCRA", "The interest rate is 5"):
             self.assertFalse(records._of_the_deal({"text": said}), said)
         item = check(WEEKLY).findings[0] | {"text": "El rate senior es 90."}
         records.add_search(self.data, self.project, self.first, finding.Found([item], []), label="IA", cost_usd=0, unknown_usd=0,
@@ -652,6 +658,8 @@ class TopicTest(Kept):
                      "Módulo descontinuado", "descontento", "descontrol de stock", "Adelanto de la entrega"):
             self.assertFalse(records.speaks_of_money({"text": said}), said)
         self.assertTrue(records.speaks_of_money({"text": "x", "quote": "", "reply": {"quote": "eso cuesta"}}))
+        for said in ("La propuesta es de 40.000", "50 % al inicio y 50 % contra entrega", "We quoted 40,000 for the project"):
+            self.assertTrue(records.speaks_of_money({"text": said}), said)
         self.assertTrue(records.speaks_of_money({"text": unicodedata.normalize("NFD", "Márgenes")}))
 
     def test_the_person_changes_it_and_an_old_page_does_not(self):

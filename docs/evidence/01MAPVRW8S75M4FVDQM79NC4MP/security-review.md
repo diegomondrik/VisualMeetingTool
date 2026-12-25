@@ -41,6 +41,19 @@ What is commercial, kept apart (asked for by the owner on 2026-12-25):
   where a contradiction is settled.
 - The three of round 7 were corrected afterwards with their tests, and not
   reviewed again.
+- The owner then asked that a price or a rate said in a consulting meeting
+  stay in that meeting's report and not go to later consulting meetings
+  (commits 9b73546 and after). Another agent reviewed it, for both reviews:
+
+| Round | Commit | Verdict | P0 | P1 | P2 | P3 |
+|---|---|---|---|---|---|---|
+| 8 | 9b73546 | Not ready | 0 | 1 | 4 | 2 |
+| 9 | ecf7f1d | Ready | 0 | 0 | 2 | 4 |
+
+- Corrected of round 8: usual ways of saying a price that passed, titles and
+  reasons with a price, lists and tables, the rates of the project as a
+  finding, and texts that promised more than the program does. Those of round
+  9 were corrected afterwards with their tests, and not reviewed again.
 - What stays: the program recognises the usual words of money, not all, so a
   price the model calls "work" in another way depends on the person who
   confirms it; a price typed by hand gives a warning and stays as chosen; and

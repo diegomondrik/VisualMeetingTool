@@ -60,5 +60,8 @@ the corrections, for correctness too.
   AR05AltasSimultaneas, of the INGOL kits, which the pull request does not run,
   takes more than 280 seconds also at d033433.
 
+- What the owner asked afterwards, of prices said in consulting meetings, is in
+  the security review (rounds 8 and 9), which looked at both.
+
 Not checked by it: real models' answers, the pages in a browser, and the whole
 test suite, which the pull request runs.

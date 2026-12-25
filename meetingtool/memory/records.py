@@ -44,7 +44,8 @@ COMMERCIAL_TYPES = ("presale", "negotiation")
 # What a finding is about: the deal between the two companies, or the work itself.
 TOPICS = ("commercial", "work")
 _NOT_OF_A_SYSTEM = "".join(f"(?<!{word} )" for word in (
-    "error", "refresh", "sample", "sampling", "frame", "conversion", "success", "failure", "growth"))
+    "error", "refresh", "sample", "sampling", "frame", "conversion", "success", "failure", "growth", "exchange", "tax",
+    "interest", "heart"))
 # Words of a price, a cost, a margin or a payment, as they are without accents
 # or capitals. They are the usual ones, not all: the person has the last word.
 _MONEY = re.compile(
@@ -62,13 +63,16 @@ _MONEY = re.compile(
 _DEAL = re.compile(
     r"(?<![a-z])(?:" + _NOT_OF_A_SYSTEM + r"rates?(?= (?:del?|por|senior|semi|junior|se|es|son|is|are|for|per)(?![a-z]))|(?:el|los|un|nuestros?|our) rates?"
     r"|(?:hourly|daily|day) rates?|honorarios|fees?|(?:valor|tarifa|costo|precio)(?: de la| por| la)? hora|por hora|per hour"
-    r"|(?:precio|costo|valor|price|cost)(?: de venta| total)?(?: del?| of the| for the) (?:este |this )?(?:proyecto|project|propuesta|proposal))"
+    r"|(?:proyecto|propuesta|project|proposal) (?:cuesta|costaria|costara|costo|sale|costs?|prices?)|cobramos|rates?(?= ?:)"
+    r"|tarifas? (?:senior|semi|junior)|(?:precio|costo|valor|price|cost)(?: final| de venta| total)*(?: de la| del?| of the| for the) (?:este |this )?(?:proyecto|project|propuesta|proposal))"
     r"(?![a-z])|[0-9] ?/ ?(?:h|hs|hr|hora|hour)(?![a-z])")
 # What a summary's sentence is taken out for besides, since nobody looks at each one: amounts that do not say of what...
 _AMOUNT = re.compile(
     r"(?<![a-z])(?:mil|k|millon(?:es)?|thousand|millions?|lucas|(?:por|la|x) hora|per hour|an hour|(?:por|al) mes|per month"
-    r"|mensual(?:es)?|monthly|montos?|importes?|iva|vat|factur[a-z]+|invoic[a-z]+|bill(?:ed|ing|able)|quot(?:e|es|ed)|upfront"
+    r"|montos?|importes?|iva|vat|bill(?:ed|ing|able)|quot(?:e|es|ed)|upfront"
     r"|retainer|contra entrega|net (?=[0-9]))(?![a-z])|[0-9](?:k|m|mm)(?![a-z])|[0-9] ?/ ?(?:h|hs|hr|hora|hour|mes|month)(?![a-z])")
+# ...what is billed or done each month, with a figure...
+_BILLED = re.compile(r"(?<![a-z])(?:factur[a-z]+|invoic[a-z]+|mensual(?:es)?|monthly)(?![a-z])")
 # ...and a big figure or a percentage beside what a price is said with.
 _OFFER = re.compile(r"(?<![a-z])(?:propuestas?|ofertas?|offer(?:s|ed)?|proposals?|cerr(?:o|amos|ado|aron|ar)|closed|acord[a-z]+"
                     r"|agreed|total|inicio|firma|entrega|signing|delivery|venta|vend[a-z]+|sold|sell|due)(?![a-z])")
@@ -566,16 +570,16 @@ def topic_said(one):
 
 def speaks_of_money(one):
     """True if a finding, or the words it comes from, has a usual word of prices, costs, margins or payments."""
-    return bool(_MONEY.search(_said_of(one)))
+    return any(has_money(text) for text in _said_of(one))
 
 
 def _of_the_deal(one):
     """True if it speaks of the price or the rates of the project itself."""
-    return bool(_DEAL.search(_said_of(one)))
+    return any(_DEAL.search(_plain(text)) for text in _said_of(one))
 
 
 def _said_of(one):
-    return _plain(" ".join((one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))))
+    return one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", "")
 
 
 def _plain(text):
@@ -586,18 +590,23 @@ def _plain(text):
 def has_money(text):
     """True if a sentence of a summary, a key point or a title speaks of money, or of an amount."""
     plain = _plain(text)
-    return bool(_MONEY.search(plain) or _AMOUNT.search(plain) or _OFFER.search(plain) and _FIGURE.search(plain))
+    return bool(_MONEY.search(plain) or _AMOUNT.search(plain) or _BILLED.search(plain) and re.search(r"[0-9]", plain)
+                or _OFFER.search(plain) and _FIGURE.search(plain))
+
+
+_LISTED = re.compile(r"\s*(?:[-*+] |[0-9]+[.)] |[|])")
 
 
 def _said_without_money(lines):
     """[each line without its sentences that speak of money, or None if
     nothing is left of it]. The figures that go on with one are not left
-    either: in the sentences right after it, in the list a line opens with
-    ":", and in the rows of its table."""
-    found, block = [], ""
-    for line in lines:
-        kind = "row" if line.lstrip().startswith("|") else "item"
-        if block == "row" and kind != "row" or block == "item" and line.strip() and not re.search(r"[0-9]", line):
+    either: in the sentences right after it, in the list or the table right
+    under it, and in the rows of its own table."""
+    found, block, lines = [], "", list(lines)
+    for at, line in enumerate(lines):
+        kind, opens = "row" if line.lstrip().startswith("|") else "item", line.rstrip("*_ \t").endswith(":")
+        if block == "row" and kind != "row" or (
+                block == "item" and kind == "item" and line.strip() and not opens and not re.search(r"[0-9]", line)):
             block = ""
         if kind == "row":
             if block or has_money(line):
@@ -607,11 +616,12 @@ def _said_without_money(lines):
                 found.append(line)
             continue
         said, after = [], bool(block)
-        for sentence in re.split(r"(?<=[.!?])\s+(?![a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f10-9])", line):
+        for sentence in re.split(r"(?<=[.!?])\s+(?![\sa-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f10-9])", line):
             after = has_money(sentence) or after and bool(re.search(r"[0-9]", sentence))
             if not after:
                 said.append(sentence)
-        if after and re.sub(r"[*_\s]+$", "", line).endswith(":"):
+        under = next((one.lstrip() for one in lines[at + 1:at + 3] if one.strip()), "")
+        if after and (opens or not _LISTED.match(line) and _LISTED.match(under)):
             block = "item"
         found.append(" ".join(said) if said else None)
     return found
