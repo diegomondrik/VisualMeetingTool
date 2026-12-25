@@ -1,0 +1,27 @@
+schema_version: "1"
+work_item: 01MAPVRW8S75M4FVDQM79NC4MP
+status: approved
+next_gate: reviews-then-approvals-then-integrate
+owner: "Carlos Diego Mondrik"
+executor: "Claude Code (construction role)"
+branch: "trabajo-7-memoria-del-proyecto"
+steps:
+  - sketch-approved-by-the-owner
+  - implement
+  - independent-and-security-review
+evaluations:
+  - criterion: AC01
+    method: deterministic
+    control: tests.test_memory.RememberingTest and ChatGPTFindingsTest.
+  - criterion: AC02
+    method: deterministic
+    control: tests.test_memory.NumbersTest, CheckTest and RecordsTest.
+  - criterion: AC03
+    method: deterministic
+    control: tests.test_memory.RecordsTest.
+  - criterion: AC04
+    method: deterministic
+    control: tests.test_memory.DocumentTest.
+  - criterion: AC05
+    method: deterministic
+    control: tests.test_memory.ReportChangedTest, RememberingTest and ImagesTest, and the tests check of the pull request.
