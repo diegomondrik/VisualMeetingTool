@@ -272,10 +272,13 @@ def clean(text):
     return _NOT_TEXT.sub("", _BREAKS.sub("\n", text))
 
 
+_UNSEEN = "\u034f\u115f\u1160\u3164\uffa0" + "".join(map(chr, range(0xfe00, 0xfe10)))  # no width either
+
+
 def visible(text):
     """Text without the characters nobody sees (a space of no width between
     two figures makes them look like another one)."""
-    return "".join(one for one in text if unicodedata.category(one) != "Cf")
+    return "".join(one for one in text if unicodedata.category(one) != "Cf" and one not in _UNSEEN)
 
 
 def check_body(body, section, known):

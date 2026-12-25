@@ -37,8 +37,8 @@ IMAGE_TOKENS = {"gemini": gemini.INPUT_TOKENS_PER_FRAME, "anthropic": 1800, "ope
 QUOTE_WORDS = 4
 LANGUAGE_WORDS = 12  # fewer say too little of which language they are in
 _ID = re.compile(r"[0-9a-f]{16}")
-_LINK = re.compile(r"\]\(|\b[a-z][a-z0-9+.-]*://[^\s)>\]]+|\\\\[\w.-]+[^\s)>\]]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
-                   r"|\bwww\.[^\s)>\]]+|\b(?:[\w-]+\.)+[a-z]{2,}/[^\s)>\]]*", re.IGNORECASE)
+_LINK = re.compile(r"\]\(|(?<![\w+.-])[a-z][a-z0-9+.-]{0,20}://[^\s)>\]]+|\\\\[\w.-]+[^\s)>\]]*|(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}"
+                   r"|\bwww\.[^\s)>\]]+|(?<![\w.-])(?:[\w-]{1,63}\.){1,8}[a-z]{2,24}/[^\s)>\]]*", re.IGNORECASE)
 _TIME = re.compile(r"(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])")
 
 ROLE = """You are checking one section of a meeting's report against a short stretch of that meeting: what was said and
@@ -166,10 +166,15 @@ def _unsupported(text, source):
                                        if not any(str(year) in one for one in found)]))
 
 
-def _missing(what, text, known):
-    """What of a kind (times of the clock, addresses) `text` has and `known` does not."""
-    there = set(what.findall(known))
-    return [one for one in dict.fromkeys(what.findall(text)) if one not in there]
+def _other_times(text, known):
+    """The times of the clock `text` gives and `known` does not."""
+    there = set(_TIME.findall(known))
+    return [one for one in dict.fromkeys(_TIME.findall(text)) if one not in there]
+
+
+def _links(text):
+    """The addresses of a text, without the mark that ends the sentence."""
+    return list(dict.fromkeys(one.rstrip(".,;:!?»”\"'") for one in _LINK.findall(text)))
 
 
 def _sha(text):
@@ -238,9 +243,9 @@ def check_answer(answer, asked, turns, screens, language):
     source = _supported(*heard, said["screen_text"] if screen else "")
     known = "\n".join(heard)
     read = f"{known}\n{said['screen_text'] if screen else ''}"
-    if any(link not in read for link in _LINK.findall(said["after"] + "\n" + said["note"])):
+    if any(link not in read for link in _links(said["after"] + "\n" + said["note"])):
         raise qa.QAError("review.answer.link")
-    for text, times in ((bare(said["after"]), _missing(_TIME, said["after"], read)), (said["note"], [])):
+    for text, times in ((bare(said["after"]), _other_times(said["after"], read)), (said["note"], [])):
         invented = _unsupported(text, source) + times
         if invented:
             raise qa.QAError("review.answer.figure", figures=", ".join(invented[:5]))
@@ -249,8 +254,8 @@ def check_answer(answer, asked, turns, screens, language):
     found = {"state": "proposed", "before": "\n".join(before), "after": said["after"], "note": said["note"][:500],
              "quote": quote, "screen_text": said["screen_text"][:1000] if screen else "", "screen": screen,
              # worked out here, not told by the model: what nobody said and the program cannot check
-             "only_screen": (_unsupported(bare(said["after"]), _supported(*heard)) + _missing(_TIME, said["after"], known)
-                             + _missing(_LINK, said["after"], known))[:20], "line": first,
+             "only_screen": (_unsupported(bare(said["after"]), _supported(*heard)) + _other_times(said["after"], known)
+                             + [link for link in _links(said["after"]) if link not in known])[:20], "line": first,
              "section_sha": _sha(asked.section.body)}
     if quote:
         turn = _where_said(turns, quote)

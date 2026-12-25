@@ -262,9 +262,19 @@ class CheckTest(unittest.TestCase):
             self.check(after="- El importe se valida hasta las 18:30.")
         found = self.check(after="- El importe se valida hasta las 18:30.", screen_text="Cierre 18:30")
         self.assertEqual(found["only_screen"], ["18:30"])
+        for address in ("www.portal.example", "https://portal.example/a", "compras@portal.example"):
+            for end in ("", ".", ","):
+                found = self.check(after=f"- El importe se valida en {address}{end}", screen_text=f"Portal {address}")
+                self.assertEqual(found["only_screen"], [address])
+
+    def test_looking_for_addresses_takes_no_time(self):
+        started = time.monotonic()
+        for long in ("a" * 20000, "a." * 10000, "a@" * 10000, "a-" * 10000):
+            proposal._links(long)
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_characters_nobody_sees_do_not_join_two_figures(self):
-        for hidden in ("\u200b", "\u2060", "\u200e"):
+        for hidden in ("\u200b", "\u2060", "\u200e", "\u034f"):
             with self.assertRaises(qa.QAError, msg=repr(hidden)):
                 self.check(after=f"- Son 8{hidden}350 dólares.", screen_text="8 personas y 350 facturas")
 
@@ -488,6 +498,12 @@ class VersionsTest(unittest.TestCase):
             versions.settle(self.folder)
         versions.settle(self.folder)
         self.assertEqual(self.held(), before)
+
+    def test_a_line_of_the_report_that_begins_with_that_word_stays(self):
+        text = "## Risks\n\n- Unseen: the approval screen was never shown.\n- Other\n"
+        self.assertEqual(writer.take_alert_lines(text), ([], text))
+        found, left = writer.take_alert_lines("Unseen: [0:05] | Risks | What amount.\n" + text)
+        self.assertEqual((len(found), left), (1, text))
 
     def test_undoing_deletes_nothing_it_cannot_give_back(self):
         word, frame = self.folder / document.OUTPUT_NAME, self.folder / self.FRAME

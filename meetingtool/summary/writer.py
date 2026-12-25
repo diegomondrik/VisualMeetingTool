@@ -283,7 +283,9 @@ MOST_ALERTS = 5
 ALERT_CHARS = 200
 ALERT_LINE = re.compile(r"^[ \t>*_`-]*UNSEEN\s*:\s*\[?(\d{1,2}(?::\d{2}){1,2})\]?\s*\|([^|\n]+)\|[ \t]*(\S(?:.*[^\s*_`])?)[ \t*_`]*$",
                         re.MULTILINE | re.IGNORECASE)
-_ALERT_LEFT = re.compile(r"^[ \t>*_`-]*UNSEEN[ \t]*:.*$\n?", re.MULTILINE | re.IGNORECASE)
+# Badly written ones go too, but only in capitals: "Unseen: the approval screen" can be a line of the report.
+_ALERT_LEFT = re.compile(r"^[ \t>*_`-]*(?:UNSEEN[ \t]*:.*|(?i:unseen)[ \t]*:[ \t]*\[?\d{1,2}:\d{2}[^|\n]*\|[^|\n]*\|.*)$\n?",
+                         re.MULTILINE)
 ALERT_RULE = (
     f"Right after that line, and also before the first heading, write one line for each moment, {MOST_ALERTS} at most, "
     "where the summary had to leave something out that seeing the screen again would settle: someone pointed at "
