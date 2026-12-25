@@ -66,9 +66,12 @@ What a project remembers of its meetings is `meetingtool/memory/`
   meeting that is not commercial the knowledge without the summaries of the
   commercial ones and without the findings of a commercial topic
   (`records.topic_of`). The model proposes the topic; in a commercial meeting,
-  one that speaks of money (`records.speaks_of_money`) is commercial whatever
-  the model says, and one with no topic always is. `requirements.contents`
-  leaves out the same findings.
+  one with a usual word of money (`records.speaks_of_money`; it does not know
+  them all) is commercial whatever the model says, until a person says its
+  topic: when it is found, when its report is corrected and when its meeting
+  becomes commercial (`records._set_apart`). One with no topic always is.
+  `requirements.contents` leaves out the same findings, and
+  `requirements.origin` the titles of the commercial meetings.
 - `records.report_changed` notices, when a report is corrected, the findings
   whose line changed (`records.line_of`); the person says what to do.
 - `requirements.create` makes the requirements document through

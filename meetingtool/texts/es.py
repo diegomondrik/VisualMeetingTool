@@ -269,7 +269,7 @@ TEXTS = {
     "app.project.new_meeting": "Reunión nueva",
     "app.project.no_meetings": "Todavía no hay reuniones.",
     "app.project.knowledge": "Lo que el proyecto ya sabe",
-    "app.project.knowledge_hint": "Lo que cada reunión deja y la próxima lee. Los informes de consultoría no leen lo comercial.",
+    "app.project.knowledge_hint": "Lo que cada reunión deja y la próxima lee. Los informes de consultoría no leen el resumen de las reuniones comerciales ni los hallazgos comerciales.",
     "app.project.context": "Contexto del proyecto",
     "app.project.context_hint": "Lo que cada resumen de este proyecto lee primero. Escribí quiénes somos y quién es el cliente, qué se busca vender o hacer, y lo que hay que saber para leer bien las reuniones (por ejemplo, que nuestras demos usan datos inventados).",
     "app.project.context_save": "Guardar el contexto",
@@ -956,7 +956,7 @@ TEXTS = {
         "solo los informes de otras reuniones comerciales."),
     "app.class.use": (
         "El resumen de una reunión comercial no lo leen los informes de las reuniones de consultoría. Sus hallazgos se "
-        "separan por tema: los comerciales quedan aparte y los del trabajo se usan en todo el proyecto."),
+        "separan por tema: los comerciales quedan aparte y los del trabajo se usan en todo el proyecto. Si la pasás a Consultoría, su resumen lo leen todos."),
     "app.topic.title": "Tema",
     "app.topic.commercial": "Comercial",
     "app.topic.work": "Del trabajo",
@@ -980,7 +980,7 @@ TEXTS = {
     "app.findings.search_here": "Buscar hallazgos en esta reunión",
     "app.findings.search_hint": "En esta reunión todavía no se buscaron. Su informe no cambia.",
     "app.findings.sent": (
-        "el informe, la transcripción y los hallazgos que ya tiene el proyecto, para compararlos. No se envían "
+        "el informe, la transcripción y los hallazgos que ya tiene el proyecto, también los comerciales, para compararlos. No se envían "
         "imágenes ni video."),
     "app.findings.to_review": "Hallazgos por revisar ({count})",
     "app.findings.to_review_hint": (
@@ -1165,5 +1165,6 @@ TEXTS = {
     "memory.document.nothing": "Nada por ahora.",
     "memory.document.both": "Vale en un caso distinto: {why}",
     "memory.document.commercial": "Hay otro dato, que no se incluye en este documento.",
+    "memory.document.a_meeting": "reunión del {date}",
     "memory.document.empty": "no hay nada revisado para poner en el documento",
 }

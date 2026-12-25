@@ -267,7 +267,7 @@ TEXTS = {
     "app.project.new_meeting": "New meeting",
     "app.project.no_meetings": "There are no meetings yet.",
     "app.project.knowledge": "What the project already knows",
-    "app.project.knowledge_hint": "What each meeting leaves and the next one reads. The reports of consulting meetings do not read what is commercial.",
+    "app.project.knowledge_hint": "What each meeting leaves and the next one reads. The reports of consulting meetings do not read the summaries of commercial meetings, nor the commercial findings.",
     "app.project.context": "Project context",
     "app.project.context_hint": "What every summary of this project reads first. Write who we are and who the client is, what we want to sell or do, and what must be known to read the meetings right (for example, that our demos use made-up data).",
     "app.project.context_save": "Save the context",
@@ -955,7 +955,7 @@ TEXTS = {
         "only by the reports of other commercial meetings."),
     "app.class.use": (
         "The summary of a commercial meeting is not read by the reports of consulting meetings. Its findings are "
-        "separated by topic: the commercial ones are kept apart, and those of the work are used in the whole project."),
+        "separated by topic: the commercial ones are kept apart, and those of the work are used in the whole project. If you change it to Consulting, every report reads its summary."),
     "app.topic.title": "Topic",
     "app.topic.commercial": "Commercial",
     "app.topic.work": "Of the work",
@@ -979,7 +979,7 @@ TEXTS = {
     "app.findings.search_here": "Look for findings in this meeting",
     "app.findings.search_hint": "They have not been looked for in this meeting yet. Its report does not change.",
     "app.findings.sent": (
-        "the report, the transcript and the findings the project already has, to compare them. No image and no "
+        "the report, the transcript and the findings the project already has, the commercial ones too, to compare them. No image and no "
         "video is sent."),
     "app.findings.to_review": "Findings to review ({count})",
     "app.findings.to_review_hint": (
@@ -1166,5 +1166,6 @@ TEXTS = {
     "memory.document.nothing": "Nothing for now.",
     "memory.document.both": "It holds in a different case: {why}",
     "memory.document.commercial": "There is another datum, which is not included in this document.",
+    "memory.document.a_meeting": "meeting of {date}",
     "memory.document.empty": "there is nothing reviewed to put in the document",
 }

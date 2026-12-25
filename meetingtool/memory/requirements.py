@@ -75,23 +75,27 @@ def _flat(text):
     return writer.FRAME_LIKE.sub(lambda match: match.group(0)[:-1] + " ", text).replace("[VERIFICAR", "[ VERIFICAR")
 
 
-def origin(one):
-    """Who said it, in which meeting and when; what the person wrote, for one added by hand."""
+def origin(one, language, named=None):
+    """Who said it, in which meeting and when; what the person wrote, for one
+    added by hand. A meeting that is not in `named`, if it is given, is told
+    by its date: its title may say something commercial."""
     source = one["source"]
     if source["type"] != "meeting":
         return source.get("note", "")
-    return ", ".join(part for part in (one["speaker"], source["title"], qa.minute(one["second"])) if part)
+    title = source["title"] if named is None or source["meeting"] in named else texts.Message(
+        "memory.document.a_meeting", date=source["date"]).text(language)
+    return ", ".join(part for part in (one["speaker"], title, qa.minute(one["second"])) if part)
 
 
-def markdown(found, language):
-    """The document's text, as build_report reads it."""
+def markdown(found, language, named=None):
+    """The document's text, as build_report reads it; `named` as in origin()."""
     def say(key, **params):
         return texts.Message(key, **params).text(language)
 
     def item(one):
         lines = [f"- {_flat(one['text'])}"]
-        if origin(one):
-            lines.append(f"  - {_flat(origin(one))}")
+        if origin(one, language, named):
+            lines.append(f"  - {_flat(origin(one, language, named))}")
         lines += [f"  - {_flat(say('memory.document.both', why=why))}" for why in found.notes.get(one["id"], ())]
         return lines
 
@@ -105,7 +109,7 @@ def markdown(found, language):
         disputed.append(f"- {_flat(conflict['question'] if len(seen) == len(sides) else seen[0]['text'])}")
         for value, one in sides:
             disputed.append(f"  - {say('memory.document.commercial')}" if one is None else
-                            f"  - {_flat(value)}: {_flat(origin(one))}")
+                            f"  - {_flat(value)}: {_flat(origin(one, language, named))}")
     return "\n".join(
         chapter(1, "memory.document.confirmed", [line for one in found.confirmed for line in item(one)])
         + chapter(2, "memory.document.conflicts", disputed)
@@ -126,6 +130,8 @@ def create(data_dir, project_id, commercial=False):
         found = contents(memory, commercial)
         if not found.count:
             raise MemoryFailure("memory.document.empty")
+        named = None if commercial else {record["id"] for record in store.list_meetings(data_dir, project_id)
+                                         if records.class_of(record) != records.CLASSES[0]}
         language = writer.detect_language(" ".join(one["text"] for one in memory.findings))
         folder, today = _folder(data_dir, project_id), datetime.date.today().isoformat()
         folder.mkdir(parents=True, exist_ok=True)
@@ -133,7 +139,7 @@ def create(data_dir, project_id, commercial=False):
             shutil.rmtree(left, ignore_errors=True)
         building = Path(tempfile.mkdtemp(prefix=_BUILDING, dir=folder))
         try:
-            disk.write_text(building / document.SUMMARY_NAME, markdown(found, language))
+            disk.write_text(building / document.SUMMARY_NAME, markdown(found, language, named))
             made = document.build_report(
                 building, title=texts.Message("memory.document.title").text(language), date=today,
                 project_name=project["name"], client=project.get("client") or "", data_dir=data_dir, language=language, origins=True)

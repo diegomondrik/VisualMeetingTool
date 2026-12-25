@@ -19,6 +19,7 @@ import hashlib
 import json
 import re
 import secrets
+import unicodedata
 from pathlib import Path
 
 from meetingtool import disk, spending
@@ -38,14 +39,21 @@ STATES = ("pending", "confirmed", "proposed", "open", "answered", "discarded")
 ENDED = ("answered", "discarded", "replaced")  # no longer of the project; shown only when asked for
 OUTCOMES = ("open", "one", "both", "not")
 CLASSES = ("commercial", "consulting")
-COMMERCIAL_TYPES = ("presale", "negotiation")
+# "discovery", which is not offered any more, was for presales too: the person says it if it was not.
+COMMERCIAL_TYPES = ("presale", "negotiation", "discovery")
 # What a finding is about: the deal between the two companies, or the work itself.
 TOPICS = ("commercial", "work")
+# Words of a price, a cost, a margin or a payment, as they are without accents
+# or capitals. They are the usual ones, not all: the person has the last word.
 _MONEY = re.compile(
-    r"\b(?:precios?|cost(?:o|os|e|es|s)?|m[aá]rgen(?:es)?|margins?|descuentos?|discounts?|honorarios?|tarifas?|fees?"
-    r"|presupuestos?|budgets?|cotizaci(?:[oó]n|ones)|quotations?|pric(?:e|es|ed|ing)|pag(?:o|os|a|an|ar|ue|uen|amos)"
-    r"|pay(?:s|ments?|ing)?|paid|anticipos?|cuotas?|instal?lments?|financiaci[oó]n|rentabilidad|comisi(?:[oó]n|ones)"
-    r"|commissions?|bonificaci(?:[oó]n|ones)|d[oó]lares|dollars|pesos|euros?|usd|ars|eur)\b|[$€£]", re.IGNORECASE)
+    r"(?<![a-z])(?:precios?|cuest[ae]n?|cost(?:o|os|e|es|s|ar[a-z]*|ab[a-z]+|ad[oa]s?|ing|ly)?|margen(?:es)?|margins?"
+    r"|descuentos?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|hourly|rates?"
+    r"|valor(?: de la| por)? hora|valen?(?= *(?:[$0-9]|us))|salen?(?= *(?:a |en )? *(?:[$0-9]|us))|worth|inversion(?:es)?"
+    r"|presupuest[a-z]+|budget[a-z]*|cotiz[a-z]+|quotations?|pric(?:e|es|ed|ing|ey)"
+    r"|pag(?:o|os|a|as|an|ar[a-z]*|ab[a-z]+|ad[oa]s?|amos|ue|ues|uen|uemos)|pay(?:s|ments?|ing|able)?|paid"
+    r"|cobr[a-z]+|charg(?:e|es|ed|ing)|abon(?:o|os|a|an|ar[a-z]*|amos|ado)|factur(?:amos|an|ar[a-z]+|emos)|invoiced"
+    r"|anticipos?|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
+    r"|dolar(?:es)?|dollars?|bucks?|pesos|euros?|usd|ars|eur|u[$]s)(?![a-z])|[$\u20ac\u00a3]")
 TEXT_CHARS = 500
 WHY_CHARS = 500
 SOURCE_CHARS = 200
@@ -290,8 +298,7 @@ def add_search(data_dir, project_id, meeting, found, *, label, cost_usd, unknown
                 record = {"id": secrets.token_hex(8), "utc": utc, "state": "pending", "history": [], "by": label,
                           "source": {"type": "meeting", "meeting": meeting["id"], "title": meeting["title"],
                                      "date": meeting["date"]}} | item
-                if class_of(meeting) == CLASSES[0] and speaks_of_money(record):
-                    record["topic"] = TOPICS[0]  # the model may be wrong: here it is the person who takes it out
+                _set_apart(record, meeting)
                 named[id(item)] = record["id"]
                 memory.findings.append(record)
             for item, known, question, here, there in found.conflicts:
@@ -507,8 +514,11 @@ def after_report(data_dir, project_id, identifier, shown, by, choice):
         now = row["changed"]["now"]
         _wanted(choice, ("leave", "discard", "update") if now else ("leave", "discard"))
         row["changed"] = None
+        spoke = speaks_of_money(row)
         _put(memory, row, by, text=_text(now) if choice == "update" else None,
              state="discarded" if choice == "discard" else None)
+        if choice == "update":
+            _set_apart(row, store.read_meeting(data_dir, project_id, row["source"].get("meeting")) or {}, new=not spoke)
 
 
 def value_of(side, finding):
@@ -524,10 +534,32 @@ def topic_of(one):
     return one.get("topic", TOPICS[0])
 
 
+def topic_said(one):
+    """True if a person said what a finding is about."""
+    return one["source"]["type"] != "meeting" or any(row["did"] == "topic" for row in one["history"])
+
+
 def speaks_of_money(one):
-    """True if a finding, or the words it comes from, speaks of prices, costs, margins or payments."""
-    said = (one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))
-    return any(_MONEY.search(text) for text in said)
+    """True if a finding, or the words it comes from, has a usual word of prices, costs, margins or payments."""
+    said = " ".join((one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))).casefold()
+    plain = "".join(letter for letter in unicodedata.normalize("NFD", said) if not unicodedata.combining(letter))
+    return bool(_MONEY.search(plain))
+
+
+def _set_apart(row, meeting, new=False):
+    """What speaks of money in a commercial meeting is commercial, whatever
+    the model said, unless a person said its topic; `new` is that it did not
+    speak of money when they did."""
+    if class_of(meeting) == CLASSES[0] and speaks_of_money(row) and (new or not topic_said(row)):
+        row["topic"] = TOPICS[0]
+
+
+def class_changed(data_dir, project_id, meeting):
+    """A meeting that is commercial now: its findings that speak of money are too."""
+    if class_of(meeting) == CLASSES[0] and read(data_dir, project_id).of_meeting(meeting["id"]):
+        with changing(data_dir, project_id) as memory:
+            for row in memory.of_meeting(meeting["id"]):
+                _set_apart(row, meeting)
 
 
 def class_of(record):
@@ -535,4 +567,4 @@ def class_of(record):
     chosen = record.get("meeting_class")
     if chosen in CLASSES:
         return chosen
-    return CLASSES[0] if record.get("meeting_type") in COMMERCIAL_TYPES else CLASSES[1]
+    return CLASSES[0] if (record.get("meeting_type") or "").strip().casefold() in COMMERCIAL_TYPES else CLASSES[1]

@@ -157,7 +157,8 @@ def _topic(view, chosen, name="topic"):
 def _money(view, one):
     """A warning for one that speaks of money and is not kept as commercial."""
     return (f"<p class=\"hint\">{view.t('app.topic.money')}</p>"
-            if records.topic_of(one) != records.TOPICS[0] and records.speaks_of_money(one) else "")
+            if records.topic_of(one) != records.TOPICS[0] and records.speaks_of_money(one)
+            and not any(row["did"] == "topic" for row in one["history"]) else "")
 
 
 # ── After a meeting: what to review ───────────────────────────────────────────
@@ -280,7 +281,9 @@ def changed_block(view, project, memory, meeting_id=None):
         line = view.t("app.changed.now", text=one["text"], now=now) if now else view.t("app.changed.gone", text=one["text"])
         first = "" if long else _post(view, "/api/finding/report", ids + _hidden(choice="update" if now else "discard"),
                                       view.say("app.changed.update" if now else "app.changed.discard"))
-        said += (f"<p>{line}{' ' + view.t('app.changed.long') if long else ''}</p><div class=\"actions\">{first}"
+        apart = view.t(TOPIC_KEYS[records.topic_of(one)])
+        said += (f"<p>{line}{' ' + view.t('app.changed.long') if long else ''}</p>"
+                 f"<p class=\"hint\">{view.t('app.topic.title')}: {apart}</p>{_money(view, one | {'text': now, 'history': []})}<div class=\"actions\">{first}"
                  + _post(view, "/api/finding/report", ids + _hidden(choice="leave"), view.say("app.changed.leave"), "secondary")
                  + "</div>")
     return (f"<div class=\"notice\"><p><b>{_count(view, 'app.changed.title_one', 'app.changed.title', len(rows))}</b></p>"
@@ -331,7 +334,7 @@ def _finding(view, project, memory, one, state, opened, frame, conflicts):
         actions += f"<a class=\"button secondary\" href=\"{address(project, 'conflicts')}\">{view.t('app.finding.see_conflict')}</a>"
     topic = f" · <b>{view.t('app.topic.commercial')}</b>" if records.topic_of(one) == records.TOPICS[0] else ""
     return (f"<div class=\"finding\" id=\"f-{one['id']}\">{_head(view, one, state)}<p class=\"hint\">{_origin(view, one)}{topic}</p>"
-            f"<details{' open' if opened else ''}><summary>{view.t('app.finding.origin')}</summary>{_quote(view, one)}"
+            f"<details{' open' if opened else ''}><summary>{view.t('app.finding.origin')}</summary>{_quote(view, one)}{_money(view, one)}"
             f"{_against(view, memory, one, conflicts)}{_history(view, memory, one)}<div class=\"actions\">{actions}</div></details></div>")
 
 
@@ -397,6 +400,7 @@ def _side(view, side, one):
     else:
         parts = [view.say("app.finding.added", day=view.day(one["utc"])), one.get("by"), source.get("note")]
         said = f"<p>{e(one['text'])}</p>"
+    said += (f"<p>{view.t('app.topic.title')}: <b>{view.t(TOPIC_KEYS[records.topic_of(one)])}</b></p>{_money(view, one)}")
     return (f"<div><p class=\"datum\">{e(value)}</p>{said}<p class=\"hint\">{e(' · '.join(part for part in parts if part))}</p>"
             "</div>")
 

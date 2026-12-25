@@ -517,13 +517,46 @@ class TopicTest(Kept):
         (rule,) = self.add(self.first, RULE)
         self.assertEqual(records.topic_of(self.read().finding(rule)), "work")
 
+    def test_a_price_that_comes_later_is_commercial_too(self):
+        sale = self.sale()
+        phone, weekly = self.add(sale, PHONE, WEEKLY)
+        self.say(phone, "confirmed")
+        self.say(phone, topic="commercial")
+        self.say(phone, topic="work")  # the person said it, of a text with no price
+        with records.changing(self.data, self.project) as memory:
+            for row in memory.findings:
+                row["changed"] = {"now": row["text"][:-1] + ", a un costo de USD 500.", "was": "x"}
+        for one in (phone, weekly):
+            records.after_report(self.data, self.project, one, self.mark(one), "", "update")
+            self.assertEqual(records.topic_of(self.read().finding(one)), "commercial")
+        self.assertNotIn("500", self.reads())
+
+    def test_a_meeting_that_becomes_commercial_takes_its_prices_with_it(self):
+        rule, weekly = self.add(self.first, RULE, WEEKLY)
+        (said,) = self.add(self.other, RULE | {"text": "Más de USD 15.000 lo aprueba Finanzas."})
+        self.say(said, topic="commercial")
+        self.say(said, topic="work")
+        for meeting in (self.first, self.other):
+            memory.set_class(self.data, {"project": self.project, "meeting": meeting["id"], "meeting_class": "commercial"})
+        self.assertEqual([records.topic_of(self.read().finding(one)) for one in (rule, weekly, said)], ["commercial", "work", "work"])
+
+    def test_the_former_type_that_was_for_presales_too_is_commercial(self):
+        for kind in ("discovery", "Presale", " NEGOTIATION "):
+            self.assertEqual(records.class_of({"meeting_type": kind}), "commercial")
+        self.assertEqual(records.class_of({"meeting_type": None}), "consulting")
+
     def test_the_words_of_money(self):
         for said in ("El precio", "los costos", "MÁRGENES", "margen", "Se paga a 30 días", "forma de pago", "a 10 €", "$500",
-                     "la cotización", "a 15% discount", "payment terms", "our fees", "tres cuotas", "US$ 5"):
+                     "la cotización", "a 15% discount", "payment terms", "our fees", "tres cuotas", "US$ 5",
+                     "El proyecto cuesta 40 mil", "costaría 40 mil", "costó más", "Les cobramos 90 por hora", "El valor de la hora es 90",
+                     "La inversión es de 40.000", "El desarrollo sale 40.000", "El abono mensual", "USD15.000", "40usd", "La rebaja",
+                     "Facturamos el 50 % al inicio", "We charge 90 per hour", "It is worth 40k", "nuestro presupuestado", "pagarían"):
             self.assertTrue(records.speaks_of_money({"text": said}), said)
-        for said in ("Un reporte semanal", "la página", "el paquete", "costumbre", "Europa", "a marginal case", "pagination"):
+        for said in ("Un reporte semanal", "la página", "el paquete", "costumbre", "Europa", "a marginal case", "pagination",
+                     "Aprobar facturas desde el teléfono", "la cuestión", "vale, seguimos", "sale el lunes", "separate", "corporate"):
             self.assertFalse(records.speaks_of_money({"text": said}), said)
-        self.assertTrue(records.speaks_of_money({"text": "x", "quote": "", "reply": {"quote": "eso cuesta y se paga"}}))
+        self.assertTrue(records.speaks_of_money({"text": "x", "quote": "", "reply": {"quote": "eso cuesta"}}))
+        self.assertTrue(records.speaks_of_money({"text": unicodedata.normalize("NFD", "Márgenes")}))
 
     def test_the_person_changes_it_and_an_old_page_does_not(self):
         (rule,) = self.add(self.first, RULE)
@@ -696,6 +729,15 @@ class DocumentTest(Kept):
         for private in ("15.000", "Luis", "Relevamiento 3"):
             self.assertNotIn(private, said)
 
+    def test_the_title_of_a_commercial_meeting_is_not_in_it(self):
+        sale = store.add_meeting(self.data, self.project, "Descuento 40 Acme", "2026-11-03", "negotiation")
+        (weekly,) = self.add(sale, WEEKLY)
+        self.say(weekly, "confirmed")
+        said = "\n".join(self.paragraphs(requirements.create(self.data, self.project)))
+        self.assertIn("Ana, reunión del 2026-11-03, 19:40", said)
+        self.assertNotIn("Acme", said)
+        self.assertIn("Descuento 40 Acme", "\n".join(self.paragraphs(requirements.create(self.data, self.project, True))))
+
     def test_what_does_not_say_its_topic_stays_out(self):
         (rule,) = self.add(self.first, RULE)
         self.say(rule, "confirmed")
@@ -847,7 +889,7 @@ class RememberingTest(Remembering):
         self.assertIn("No coincide con un hallazgo agregado a mano:", self.page(f"{self.base}/findings"))
         (conflict,) = self.held().conflicts
         page = self.page(f"/p/{self.project}/conflicts")
-        for said in ("¿Cómo está el total?", "Vale por encima de lo esperado", "La aplicación no elige por vos", "por revisar"):
+        for said in ("¿Cómo está el total?", "Vale por encima de lo esperado", "Tema: <b>Del trabajo</b>", "La aplicación no elige por vos", "por revisar"):
             self.assertIn(said, page)
         data = self.of(conflict=conflict["id"], seen=self.mark(conflict["id"]), why="Lo dijo <b>Juan</b>")
         self.api("/api/conflict", data | {"outcome": "x"}, expect=400)
@@ -946,7 +988,10 @@ class RememberingTest(Remembering):
         self.assertTrue(COST["text"] in page and DETAIL["text"] not in page)
         self.api("/api/finding", self.of(finding=cost, seen=self.mark(cost), text="El precio es otro.", topic="work"))
         self.assertEqual((self.held().findings[0]["topic"], self.held().findings[0]["text"]), ("work", "El precio es otro."))
-        self.assertIn("Habla de dinero", self.page(f"{self.base}/findings"))
+        self.assertNotIn("Habla de dinero", self.page(f"{self.base}/findings"))  # the person said its topic
+        self.api("/api/finding", self.of(finding=detail, seen=self.mark(detail), text="El detalle cuesta 40 mil."))
+        for page in (f"{self.base}/findings", f"/p/{self.project}/findings"):
+            self.assertIn("Habla de dinero", self.page(page))
         self.api("/api/finding/add", self.of(kind="fact", state="confirmed", text="Pagan a 90 días.", topic="commercial"))
         self.assertEqual(self.held().findings[-1]["topic"], "commercial")
         self.assertIn("(1 hallazgo, que si no lo marcás queda afuera)", self.page(f"/p/{self.project}/document"))

@@ -172,7 +172,10 @@ def set_class(data_dir, data):
     meeting_id = library.meeting_record(data_dir, project_id, data.get("meeting"))["id"]
     if data.get("meeting_class") not in records.CLASSES:
         raise MemoryFailure("memory.unknown_choice", value=str(data.get("meeting_class"))[:40])
-    store.change_meeting(data_dir, project_id, meeting_id, meeting_class=data["meeting_class"])
+    with store.data_lock(data_dir):
+        record = store.change_meeting(data_dir, project_id, meeting_id, meeting_class=data["meeting_class"])
+        with contextlib.suppress(MemoryFailure):  # one that cannot be read gives no report anything
+            records.class_changed(data_dir, project_id, record)
 
 
 def create_document(data_dir, data):
