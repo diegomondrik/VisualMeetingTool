@@ -615,10 +615,11 @@ def check_earlier(item, transcript):
     except QAError:
         return None
     first, then = parse_clock(said["minute"]), parse_clock(said["corrected"])
-    if not (len(said["quote"]) <= EARLIER_CHARS and first is not None and then is not None and first <= then
+    if not (len(said["quote"]) <= EARLIER_CHARS and first is not None and then is not None and first < then
             and said["speaker"] and len(plain_words(said["quote"])) >= EARLIER_WORDS
             and transcript.of(said["speaker"]).says(said["quote"], first, first, exact=True)
             and len(plain_words(said["correction"])) >= CORRECTION_WORDS
+            and " ".join(plain_words(said["correction"])) not in " ".join(plain_words(said["quote"]))
             and transcript.says(said["correction"], then, then, exact=True)):
         return None
     return {"text": said["quote"], "speaker": said["speaker"], "minute": first, "corrected": then}

@@ -37,7 +37,9 @@ IMAGE_TOKENS = {"gemini": gemini.INPUT_TOKENS_PER_FRAME, "anthropic": 1800, "ope
 QUOTE_WORDS = 4
 LANGUAGE_WORDS = 12  # fewer say too little of which language they are in
 _ID = re.compile(r"[0-9a-f]{16}")
-_LINK = re.compile(r"(?:https?://|www\.)[^\s)>\]]+|\]\(", re.IGNORECASE)
+_LINK = re.compile(r"\]\(|\b[a-z][a-z0-9+.-]*://[^\s)>\]]+|\\\\[\w.-]+[^\s)>\]]*|[\w.+-]+@[\w-]+(?:\.[\w-]+)+"
+                   r"|\bwww\.[^\s)>\]]+|\b(?:[\w-]+\.)+[a-z]{2,}/[^\s)>\]]*", re.IGNORECASE)
+_TIME = re.compile(r"(?<![\d:])\d{1,2}:\d{2}(?::\d{2})?(?![\d:])")
 
 ROLE = """You are checking one section of a meeting's report against a short stretch of that meeting: what was said and
 the screens that were shown, each labelled with its time. You correct or complete the section with what the stretch
@@ -49,7 +51,9 @@ RULES = """Rules:
 - If what is asked cannot be read or known from the stretch (a window covers it, it is too small, it is not there),
   say so with "found": false. That is a good answer; a guess is not.
 - Change as little as you can: replace only the lines that have to change, keep the rest of their words, and keep
-  their format (a list item stays a list item, a table row keeps its number of columns).
+  their format (a list item stays a list item, a table row keeps its number of columns) and the spaces each line
+  begins with.
+- Write no link, and no web or mail address that was not said, already written or read on a screen.
 - "after" has no heading and names no screen: the program adds the one you choose. Where a line you replace names one
   between square brackets ("[frame_...]"), keep it.
 - Write "after", "note" and "why_not" in {language}.
@@ -162,17 +166,24 @@ def _unsupported(text, source):
                                        if not any(str(year) in one for one in found)]))
 
 
+def _missing(what, text, known):
+    """What of a kind (times of the clock, addresses) `text` has and `known` does not."""
+    there = set(what.findall(known))
+    return [one for one in dict.fromkeys(what.findall(text)) if one not in there]
+
+
 def _sha(text):
     return hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()
 
 
 def _indented(after, before):
-    """The new lines with the indentation of the first one they replace, when the answer left it out."""
-    indent = re.match(r"[ \t]*", before[0]).group() if before else ""
-    if not indent or after[0][:1] in (" ", "\t"):
+    """The new lines moved together so that the first one begins where the first one they replace did."""
+    if not before:
         return after
-    whole = not any(line[:1] in (" ", "\t") for line in after)
-    return [indent + line if line.strip() and (whole or at == 0) else line for at, line in enumerate(after)]
+    wanted, has = (len(line) - len(line.lstrip()) for line in (before[0], after[0]))
+    if wanted >= has:
+        return [" " * (wanted - has) + line if line.strip() else line for line in after]
+    return [line[min(has - wanted, len(line) - len(line.lstrip())):] for line in after]
 
 
 def _where_said(turns, quote):
@@ -187,7 +198,7 @@ def check_answer(answer, asked, turns, screens, language):
     said = {key: data.get(key, "") for key in ("after", "screen_text", "quote", "note", "why_not")}
     if not isinstance(data.get("found"), bool) or not all(isinstance(value, str) for value in said.values()):
         raise qa.QAError("review.answer.shape")
-    said = {key: versions.clean(value) for key, value in said.items()}
+    said = {key: versions.visible(versions.clean(value)) for key, value in said.items()}
     said = {key: value.strip("\n").rstrip() if key == "after" else " ".join(value.split()) for key, value in said.items()}
     if not data["found"]:
         if not said["why_not"]:
@@ -226,10 +237,11 @@ def check_answer(answer, asked, turns, screens, language):
     heard = (asked.section.body, *(text for _, _, text in turns))
     source = _supported(*heard, said["screen_text"] if screen else "")
     known = "\n".join(heard)
-    if any(link not in known for link in _LINK.findall(said["after"] + "\n" + said["note"])):
+    read = f"{known}\n{said['screen_text'] if screen else ''}"
+    if any(link not in read for link in _LINK.findall(said["after"] + "\n" + said["note"])):
         raise qa.QAError("review.answer.link")
-    for text in (bare(said["after"]), said["note"]):
-        invented = _unsupported(text, source)
+    for text, times in ((bare(said["after"]), _missing(_TIME, said["after"], read)), (said["note"], [])):
+        invented = _unsupported(text, source) + times
         if invented:
             raise qa.QAError("review.answer.figure", figures=", ".join(invented[:5]))
     if len(qa.plain_words(said["after"])) >= LANGUAGE_WORDS:
@@ -237,7 +249,8 @@ def check_answer(answer, asked, turns, screens, language):
     found = {"state": "proposed", "before": "\n".join(before), "after": said["after"], "note": said["note"][:500],
              "quote": quote, "screen_text": said["screen_text"][:1000] if screen else "", "screen": screen,
              # worked out here, not told by the model: what nobody said and the program cannot check
-             "only_screen": _unsupported(bare(said["after"]), _supported(*heard))[:20], "line": first,
+             "only_screen": (_unsupported(bare(said["after"]), _supported(*heard)) + _missing(_TIME, said["after"], known)
+                             + _missing(_LINK, said["after"], known))[:20], "line": first,
              "section_sha": _sha(asked.section.body)}
     if quote:
         turn = _where_said(turns, quote)
@@ -340,10 +353,10 @@ def alerts(folder):
 
 def pending(folder):
     """The alerts nobody settled, each with the last review of it (or None)."""
-    last = {review["alert"]: review for review in listed(folder)
-            if review["alert"] and review["state"] != "failed"}
-    return [(alert, last.get(alert["id"])) for alert in alerts(folder)
-            if last.get(alert["id"], {}).get("state") != "accepted"]
+    made = [review for review in listed(folder) if review["alert"] and review["state"] != "failed"]
+    last = {review["alert"]: review for review in made}
+    settled = {review["alert"] for review in made if review["state"] == "accepted"}
+    return [(alert, last.get(alert["id"])) for alert in alerts(folder) if alert["id"] not in settled]
 
 
 # ── Accepting ─────────────────────────────────────────────────────────────────

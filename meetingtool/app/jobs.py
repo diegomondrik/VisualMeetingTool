@@ -764,7 +764,7 @@ class Runner:
             job.failed_stage = "" if done else job.failed_stage or "looking"
             job.meeting_id = request["meeting"]
             if not done and meeting is not None:
-                with contextlib.suppress(OSError):
+                with contextlib.suppress(Exception):  # the run ends whatever happens with this count
                     proposal.keep_failed(meeting.folder, request["asked"], by="person", cost_usd=job.counters["spent"],
                                          unknown_usd=job.counters["unknown"], subscription=job.stages[1].subscription)
             job.seconds = time.monotonic() - job.started

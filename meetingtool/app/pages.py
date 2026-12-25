@@ -37,7 +37,7 @@ LANGUAGE_KEYS = {"es": "app.language.es", "en": "app.language.en"}
 DROPPED_KEYS = {("index", True): "app.template.dropped_index_one", ("index", False): "app.template.dropped_index",
                 ("marker", True): "app.template.dropped_marker_one", ("marker", False): "app.template.dropped_marker"}
 
-_HEADING = re.compile(r"^(#{1,6})\s*(\S.*?)\s*#*\s*$")
+_HEADING = re.compile(r"^(#{1,6})\s*(\S(?:.*[^\s#])?)[\s#]*$")
 _BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 _NUMBERED = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")

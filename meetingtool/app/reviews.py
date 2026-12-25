@@ -95,7 +95,7 @@ def choose(meeting, asked):
     sections = versions.sections(meeting.text)
     alert = next((one for one in proposal.alerts(meeting.folder) if one["id"] == asked.get("alert")), None)
     question = asked.get("ask") if isinstance(asked.get("ask"), str) else ""
-    question = " ".join(question.split())[:proposal.QUESTION_CHARS] or (alert["text"] if alert else "")
+    question = " ".join(versions.clean(question).split())[:proposal.QUESTION_CHARS] or (alert["text"] if alert else "")
     if not question:
         raise ReviewError("review.needs_question")
     if alert and not asked.get("from"):
@@ -218,7 +218,9 @@ def _remember(meeting):
         if writer.has_heading(text, writer.SECTIONS[language][0]):
             fields["summary"] = writer.section_text(text, writer.SECTIONS[language][0])
         if writer.has_heading(text, writer.KEY_POINTS[language]):
-            fields["key_points"] = writer.key_points(text, language)
+            fields["key_points"] = writer.key_points(text, language) or [  # as a person may write them
+                re.sub(r"^\s*\d+[.)]\s+", "", line).strip()
+                for line in writer.section_text(text, writer.KEY_POINTS[language]).splitlines() if re.search(r"\w", line)]
     if "summary" in fields:
         fields["summary"] = _FRAMES.sub("", fields["summary"])
     if "key_points" in fields:
@@ -285,6 +287,9 @@ def discard(data_dir, data):
     """Leave the report as it is."""
     with store.data_lock(data_dir):
         meeting, review = _decided(data_dir, data)
+        if any(row.get("review") == review["id"] for row in versions.listed(meeting.folder)):
+            accept(data_dir, data)  # it was already in the report: accepting it had not ended
+            raise ReviewError("review.already_decided")
         proposal.write(meeting.folder, review | {"state": "discarded"})
         shown = proposal.image(meeting.folder, review["id"])
         if shown is not None:

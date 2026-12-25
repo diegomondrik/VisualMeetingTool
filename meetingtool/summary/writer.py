@@ -281,9 +281,9 @@ RECORDING_RULE = ("Before the first heading, write one line, exactly one of: " +
 ALERTS_NAME = "review-alerts.json"
 MOST_ALERTS = 5
 ALERT_CHARS = 200
-ALERT_LINE = re.compile(r"^[ \t>*_`-]*UNSEEN\s*:\s*\[?(\d{1,2}(?::\d{2}){1,2})\]?\s*\|\s*([^|\n]+?)\s*\|\s*(\S.*?)[\s*_`]*$",
+ALERT_LINE = re.compile(r"^[ \t>*_`-]*UNSEEN\s*:\s*\[?(\d{1,2}(?::\d{2}){1,2})\]?\s*\|([^|\n]+)\|[ \t]*(\S(?:.*[^\s*_`])?)[ \t*_`]*$",
                         re.MULTILINE | re.IGNORECASE)
-_ALERT_LEFT = re.compile(r"^[ \t>*_`-]*UNSEEN[ \t]*:.*$\n?", re.MULTILINE)
+_ALERT_LEFT = re.compile(r"^[ \t>*_`-]*UNSEEN[ \t]*:.*$\n?", re.MULTILINE | re.IGNORECASE)
 ALERT_RULE = (
     f"Right after that line, and also before the first heading, write one line for each moment, {MOST_ALERTS} at most, "
     "where the summary had to leave something out that seeing the screen again would settle: someone pointed at "

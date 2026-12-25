@@ -147,7 +147,7 @@ What reaches the program from outside, and what looks at it first:
 - The review of a stretch: `proposal.check_answer` takes lines of the section
   by their number, so that nothing else can change, and refuses a figure or a
   date that was neither said there nor written before nor copied from the
-  screen named, words that were not said, a link, a heading, another frame's name or a
+  screen named, words that were not said, an address nobody gave, a heading, another frame's name or a
   table with other columns. `only_screen` names the figures and dates nobody
   said, which the page warns of. A number written in Spanish words is not
   checked. What the model says it read on the screen cannot be

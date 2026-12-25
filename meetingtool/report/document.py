@@ -92,7 +92,7 @@ FRAME_REF = re.compile(r"\[(frame_\d+_t(\d{2})-(\d{2})-(\d{2})\.jpg)\]")
 FRAME_LIKE = re.compile(r"\bframes?_", re.IGNORECASE)
 # As the summary's own check reads a heading (meetingtool.summary.writer):
 # up to the text, the space after the hashes is optional.
-HEADING = re.compile(r"^(#{1,6})\s*(\S.*?)\s*#*\s*$")
+HEADING = re.compile(r"^(#{1,6})\s*(\S(?:.*[^\s#])?)[\s#]*$")
 BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
 NUMBERED = re.compile(r"^(\s*)(\d+)[.)]\s+(.*)$")
 RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")

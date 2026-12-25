@@ -372,8 +372,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             meeting = reviews.open_meeting(self.app.data_dir, project_id, meeting_id)
             shown = reviews.shown(meeting)
-        except (library.NotFound, ReviewError):
+        except library.NotFound:
             return {}
+        except ReviewError as error:
+            return {"review": f"<section class=\"card\"><p class=\"bad\">{pages.e(error.message.text(view.language))}</p></section>"}
         return {"review": review_pages.meeting_block(view, meeting, shown), "edit": review_pages.address(meeting, "edit")}
 
     def _get_review(self, view, meeting, parts, query):

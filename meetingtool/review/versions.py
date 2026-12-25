@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import tempfile
+import unicodedata
 from pathlib import Path
 
 from meetingtool import disk
@@ -173,7 +174,7 @@ def settle(folder):
     try:
         doing = json.loads(note.read_text(encoding="utf-8"))
         number, made = doing["n"], {name: doing[name] for name in (OUTPUT_NAME, writer.OUTPUT_NAME)}
-        image = doing["image"]
+        image, there_was = doing["image"], doing["there_was"]
     except FileNotFoundError:
         return
     except (OSError, ValueError, KeyError, TypeError):
@@ -183,11 +184,11 @@ def settle(folder):
         for name, suffix in ((OUTPUT_NAME, "docx"), (writer.OUTPUT_NAME, "md")):
             current, before = folder / name, kept / f"v{number}.{suffix}"
             try:
-                now = _digest(current)
+                now = hashlib.sha256(current.read_bytes()).hexdigest() if current.exists() else ""
                 if now == made[name] and before.is_file():
                     disk.replace(before, current)
-                elif now == made[name] and suffix == "docx":
-                    current.unlink()  # there was none
+                elif now == made[name] and suffix == "docx" and there_was is False:
+                    current.unlink()
                 elif before.is_file() and now == _digest(before):
                     before.unlink()
                 elif before.is_file():
@@ -196,8 +197,9 @@ def settle(folder):
                 failed = error
         if failed is not None:
             raise failed
-        if isinstance(image, str) and writer.FRAME_REF.fullmatch(f"[{image}]"):
-            (folder / image).unlink(missing_ok=True)
+        if isinstance(image, list) and len(image) == 2 and writer.FRAME_REF.fullmatch(f"[{image[0]}]") \
+                and _digest(folder / image[0]) == image[1]:
+            (folder / image[0]).unlink(missing_ok=True)
     note.unlink(missing_ok=True)
 
 
@@ -233,7 +235,8 @@ def save(folder, text, kind, *, base, build, image=None, **about):
         made = building / document.OUTPUT_NAME
         rows = [*rows, {"n": number + 1, "kind": kind, "utc": store._now_utc(), "sha256": _digest(made)} | about]
         disk.write_text(kept / SAVING, json.dumps({
-            "n": number, document.OUTPUT_NAME: _digest(made), "image": image[0] if image is not None else "",
+            "n": number, document.OUTPUT_NAME: _digest(made), "there_was": word.is_file(),
+            "image": [image[0], _digest(building / image[0])] if image is not None else None,
             writer.OUTPUT_NAME: _digest(building / writer.OUTPUT_NAME)}) + "\n")
         try:
             disk.write_bytes(kept / f"v{number}.md", current.read_bytes())
@@ -267,6 +270,12 @@ def clean(text):
     """Text from outside with one kind of line end, so that every check sees
     the lines the report will have, and nothing that cannot be saved."""
     return _NOT_TEXT.sub("", _BREAKS.sub("\n", text))
+
+
+def visible(text):
+    """Text without the characters nobody sees (a space of no width between
+    two figures makes them look like another one)."""
+    return "".join(one for one in text if unicodedata.category(one) != "Cf")
 
 
 def check_body(body, section, known):

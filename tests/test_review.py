@@ -5,6 +5,7 @@ import contextlib
 import json
 import re
 import tempfile
+import time
 import unittest
 from fractions import Fraction
 from pathlib import Path
@@ -97,7 +98,8 @@ class EarlierTest(unittest.TestCase):
 
     def test_what_does_not_hold_is_left_out(self):
         for wrong in (None, "x", {}, {"quote": 3}, {"speaker": "Marta"}, {"speaker": "Luis"},
-                      {"quote": "97 depósitos que incluir"}, {"corrected": "0:20:00"}, {"correction": "son cinco depósitos"}, {"quote": "cinco depósitos en Rosario mismo"},
+                      {"quote": "97 depósitos que incluir"}, {"corrected": "0:20:00"}, {"correction": "son cinco depósitos"},
+                      {"corrected": "0:12:52", "correction": "dos depósitos"}, {"corrected": "0:12:55", "correction": "dos depósitos"}, {"quote": "cinco depósitos en Rosario mismo"},
                       {"minute": "0:50:00"}, {"corrected": "x"}, {"quote": "dos"}):
             item = self.EARLIER | wrong if isinstance(wrong, dict) and wrong else wrong
             self.assertIsNone(qa.check_earlier(item, self.TRANSCRIPT), wrong)
@@ -251,6 +253,21 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.check(note="")["only_screen"], ["8.350"])
         self.assertEqual(self.check(after="- El importe se valida al cargarla.")["only_screen"], [])
 
+    def test_an_address_or_a_time_nobody_gave(self):
+        for wrong in ("evil.example/x", "ftp://evil.example", "\\\\evil\\share", "pagos@evil.example"):
+            with self.assertRaises(qa.QAError, msg=wrong) as caught:
+                self.check(after=f"- El importe se valida en {wrong}.")
+            self.assertEqual(caught.exception.message.key, "review.answer.link")
+        with self.assertRaises(qa.QAError):
+            self.check(after="- El importe se valida hasta las 18:30.")
+        found = self.check(after="- El importe se valida hasta las 18:30.", screen_text="Cierre 18:30")
+        self.assertEqual(found["only_screen"], ["18:30"])
+
+    def test_characters_nobody_sees_do_not_join_two_figures(self):
+        for hidden in ("\u200b", "\u2060", "\u200e"):
+            with self.assertRaises(qa.QAError, msg=repr(hidden)):
+                self.check(after=f"- Son 8{hidden}350 dólares.", screen_text="8 personas y 350 facturas")
+
     def test_no_line_end_brings_a_heading_in_and_nothing_that_cannot_be_saved(self):
         for end in ("\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\r"):
             with self.assertRaises(qa.QAError, msg=repr(end)):
@@ -264,6 +281,8 @@ class CheckTest(unittest.TestCase):
         with mock.patch.object(proposal.versions, "sections", return_value=[nested]):
             found = self.check(from_line=2, to_line=2, after="- **Ana:** USD 8.350.")
         self.assertEqual(found["after"], "  - **Ana:** USD 8.350.")
+        self.assertEqual(proposal._indented(["- X:", "  - Y"], ["  - Pendiente"]), ["  - X:", "    - Y"])
+        self.assertEqual(proposal._indented([" - X:"], ["- Pendiente"]), ["- X:"])
         with self.assertRaises(qa.QAError):
             self.check(1, from_line=0, to_line=0, after="| Venta | 8.350 | USD |")
         self.check(1, from_line=0, to_line=0, after="| Venta | 8.350 |")
@@ -429,6 +448,8 @@ class VersionsTest(unittest.TestCase):
 
             with self.subTest(step=step), mock.patch.object(versions.disk, "replace", replace), self.assertRaises(OSError):
                 self.save(self.text.replace("viernes", "lunes"))
+            if step == versions.RECORD:
+                self.assertEqual(self.held(), before)  # undone at once
             versions.settle(self.folder)  # what an open file did not let undo then, at the next opening
             self.assertEqual(self.held(), before)
             self.assertFalse((self.folder / versions.DIR / versions.SAVING).exists())
@@ -450,6 +471,39 @@ class VersionsTest(unittest.TestCase):
             self.assertIn("lunes", self.words())
             versions.settle(self.folder)
             self.assertEqual(self.held(), before)
+
+    def test_a_file_that_cannot_be_read_is_undone_later(self):
+        def replace(source, target):
+            if Path(target).name == versions.RECORD:
+                raise KeyboardInterrupt
+            return versions.os.replace(source, target)
+
+        before = self.held()
+        with mock.patch.object(versions, "settle"), mock.patch.object(versions.disk, "replace", replace), \
+                self.assertRaises(KeyboardInterrupt):
+            self.save(self.text.replace("viernes", "lunes"))
+        real = Path.read_bytes
+        with mock.patch.object(Path, "read_bytes", lambda path: (_ for _ in ()).throw(PermissionError("open"))
+                               if path.name == document.OUTPUT_NAME else real(path)), self.assertRaises(OSError):
+            versions.settle(self.folder)
+        versions.settle(self.folder)
+        self.assertEqual(self.held(), before)
+
+    def test_undoing_deletes_nothing_it_cannot_give_back(self):
+        word, frame = self.folder / document.OUTPUT_NAME, self.folder / self.FRAME
+        (self.folder / versions.DIR).mkdir()
+        (self.folder / versions.DIR / versions.SAVING).write_text(json.dumps({
+            "n": 1, document.OUTPUT_NAME: versions._digest(word), writer.OUTPUT_NAME: "", "there_was": True,
+            "image": [self.FRAME, "otro"]}), encoding="utf-8")
+        versions.settle(self.folder)
+        self.assertTrue(word.is_file() and frame.is_file())
+
+    def test_headings_and_alert_lines_take_no_time(self):
+        started = time.monotonic()
+        versions.sections("# a" + " " * 20000 + "x\n# b" + "# " * 5000 + "x")
+        writer.take_alert_lines("Unseen: [0:01] | a | b" + " " * 20000 + "x\n" + "\n" * 20000)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual([one.heading for one in versions.sections("# a b ##\n## C\n### # x #  ")], ["a b", "C", "# x"])
 
     def test_what_was_changed_after_a_cut_is_not_written_over(self):
         def replace(source, target):
@@ -678,6 +732,18 @@ class ReviewTest(Reviewing):
             self.assertIn("abrila de nuevo", self.api("/api/review/start", data | {"agreed": agreed}, expect=400)["error"])
         self.assertEqual(len(self.fake.requests), sent)
 
+    def test_a_count_that_cannot_be_kept_does_not_leave_the_run_going(self):
+        self.made()
+        with mock.patch.object(proposal, "keep", side_effect=ValueError("x")):
+            self.assertEqual(self.review()["state"], "failed")
+        self.assertIsNone(self.app.runner.running())
+
+    def test_a_record_of_a_saving_that_cannot_be_read_is_said(self):
+        self.made()
+        (self.folder / versions.DIR).mkdir(exist_ok=True)
+        (self.folder / versions.DIR / versions.SAVING).write_text("{ cut", encoding="utf-8")
+        self.assertIn("no se puede leer el registro de versiones", self.page(self.base))
+
     def test_the_second_try_fits_in_what_was_said_it_could_cost(self):
         self.made()
         costly = test_summary.answer(json.dumps(FOUND | {"after": "Texto con 7.777."})) | {"usageMetadata": {
@@ -694,12 +760,22 @@ class ReviewTest(Reviewing):
         self.assertEqual(self.api("/api/review/accept", self.ids(review=job["review"])), {"version": 2})
         self.assertEqual(self.report().count("Texto con el costo de 1.250."), 1)
 
+    def test_discarding_what_is_already_in_the_report_ends_the_accepting(self):
+        self.made()
+        job = self.review()
+        with mock.patch.object(store, "rebuild_knowledge", side_effect=OSError("full")):
+            self.api("/api/review/accept", self.ids(review=job["review"]), expect=500)
+        self.api("/api/review/discard", self.ids(review=job["review"]), expect=400)
+        self.assertEqual(proposal.listed(self.folder)[0]["state"], "accepted")
+
     def test_an_earlier_proposal_stays_when_more_minutes_find_nothing(self):
         self.made()
         first = self.review(alert="a1")
         self.review({"found": False, "from_line": 0, "to_line": 0, "after": "", "screen": 0, "screen_text": "",
                      "quote": "", "note": "", "why_not": "No se ve."}, alert="a1")
         self.assertIn(f"/review/{first['review']}", self.page(self.base))
+        self.api("/api/review/accept", self.ids(review=first["review"]))
+        self.assertNotIn("Para revisar", self.page(self.base))
 
     def test_the_page_says_what_only_the_screen_shows(self):
         self.made()
@@ -844,6 +920,12 @@ class EditTest(Reviewing):
             section = next(one.index for one in versions.sections(text) if one.heading == heading)
             self.edit(section=section, version=number, body="")
         self.assertEqual((self.record()["summary"], self.record()["key_points"]), ("", []))
+
+    def test_key_points_written_without_a_dash_are_known_too(self):
+        self.made()
+        section = next(one.index for one in versions.sections(self.report()) if one.heading == writer.KEY_POINTS["es"])
+        self.edit(section=section, body="1. Uno.\n2. Dos.")
+        self.assertEqual(self.record()["key_points"], ["Uno.", "Dos."])
 
     def test_the_page_edits_one_section_and_shows_what_it_holds_as_text(self):
         self.made()
