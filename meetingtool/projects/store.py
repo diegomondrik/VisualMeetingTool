@@ -311,7 +311,6 @@ def render_knowledge(project, meetings, confirmed=(), apart=()):
     """The knowledge text for a project and its meetings, in date order, and
     what a person `confirmed` of its findings, a line each. Of the meetings
     named in `apart` it says only that there was one."""
-    # A meeting comes here with its `summary` and `key_points` as whoever reads this may see them.
     lines = [f"# Knowledge: {project['name']}", "", f"Client: {project.get('client') or '(not set)'}", "",
              "## Context", "", project.get("context") or "(none)", "", "## Meetings", ""]
     if not meetings:
@@ -338,9 +337,9 @@ def _without_money(meeting):
 
     summary, title = meeting.get("summary") or "", meeting["title"]
     return meeting | {
-        "title": title if records.without_money(title) == title.strip() else "a meeting",
+        "title": "a meeting" if records.has_money(title) else title,
         "summary": records.without_money(summary) or ("(what it said is kept apart)" if summary else ""),
-        "key_points": [point for point in meeting.get("key_points") or () if records.without_money(point) == point.strip()]}
+        "key_points": records.points_without_money(meeting.get("key_points") or ())}
 
 
 def _rendered(data_dir, project_id, only_work=False):

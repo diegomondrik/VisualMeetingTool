@@ -509,9 +509,52 @@ class TopicTest(Kept):
 
     def test_what_is_taken_out_of_a_summary(self):
         for said, left in (("Se acordó el alcance.", "Se acordó el alcance."), ("Son 40k. Sigue el lunes.", "Sigue el lunes."),
+                           ("Rates acordados:\n- Senior: 90\n- Semi: 70\n- Exportar a SAP\n- 3 áreas", "- Exportar a SAP\n- 3 áreas"),
+                           ("| Rol | Rate |\n|---|---|\n| Senior | 90 |\n\nSon 3 áreas.", "Son 3 áreas."),
+                           ("Senior 90; semi 70; esos son los rates finales.", ""), ("Son 40.000 aprox. de costo.", ""),
+                           ("| Área | Usuarios |\n|---|---|\n| Ventas | 12 |", "| Área | Usuarios |\n|---|---|\n| Ventas | 12 |"),
                            ("Quedó en 90 la hora", ""), ("- Hay 12 usuarios\n- Pagan a 30 días", "- Hay 12 usuarios"),
                            ("El precio es aprox. 40 al mes. Fin.", "Fin."), ("", ""), ("USD 90. Y 80. Y listo. Son 7 áreas.", "Y listo. Son 7 áreas.")):
             self.assertEqual(records.without_money(said), left)
+
+    def test_the_usual_ways_of_saying_a_price_are_not_left_in_a_summary(self):
+        for said in ("Se acordó descontar el 10 %", "Van a descontar 2.000 del total", "El adelanto es del 50 %", "Piden un adelanto de 5.000",
+                     "Dos adelantos de 5.000", "El monto acordado es 40.000", "El importe total es 40.000", "La oferta fue de 40.000 más IVA",
+                     "La propuesta es de 40.000", "El proyecto se cerró en 40.000", "Se factura el 50 % al inicio y el 50 % a la entrega",
+                     "50 % al inicio y 50 % contra entrega", "Las facturas vencen a 30 días", "4.000 mensuales", "4.000 por mes",
+                     "Senior a 90/hora", "Senior a 90/h", "90/hr", "We quoted 40,000", "The quote is 40,000", "40,000 plus VAT", "net 30",
+                     "Invoices are due in 30 days", "50% upfront", "Billing monthly", "a retainer", "Se vende en 40.000"):
+            self.assertEqual(records.without_money(said), "", said)
+        for said in ("El alcance total son 3 módulos.", "La propuesta se presenta en 2027.", "Se acordó sumar 12 usuarios.",
+                     "La entrega es el 15 de marzo.", "Se cerró el alcance.", "Hay 1.200 productos."):
+            self.assertEqual(records.without_money(said), said)
+        self.assertEqual(records.points_without_money(["Rates por perfil:", "Senior 90. Incluye viajes.", "Exportar a SAP",
+                                                        "Fase 2.  Hay 3 áreas"]), ["Exportar a SAP", "Fase 2.  Hay 3 áreas"])
+
+    def test_the_rates_of_the_project_are_commercial_in_any_meeting(self):
+        for said in ("El rate senior es 90.", "Los rates del proyecto", "senior a 90/hora", "El precio del proyecto", "el precio de venta del proyecto",
+                     "los honorarios", "our hourly rate", "The price of the project"):
+            self.assertTrue(records._of_the_deal({"text": said}), said)
+        for said in (RULE["text"], "El costo de proceso sube.", "El error rate del sistema", "El margen por producto", "Hay 3 listas de precios"):
+            self.assertFalse(records._of_the_deal({"text": said}), said)
+        item = check(WEEKLY).findings[0] | {"text": "El rate senior es 90."}
+        records.add_search(self.data, self.project, self.first, finding.Found([item], []), label="IA", cost_usd=0, unknown_usd=0,
+                           subscription=True)
+        (row,) = self.read().findings
+        self.assertEqual((records.topic_of(row), records.was_set_apart(row)), ("commercial", True))
+        self.say(row["id"], "confirmed")
+        self.assertNotIn("90", self.reads())
+
+    def test_a_title_or_a_reason_with_a_price_is_not_read_beside_a_finding(self):
+        meeting = store.add_meeting(self.data, self.project, "Precio final 777", "2026-11-21", "requirements")
+        (weekly,) = self.add(meeting, WEEKLY)
+        self.say(weekly, "confirmed")
+        self.assertIn(WEEKLY["text"] + " (Ana, 2026-11-21)", self.reads())
+        self.assertNotIn("777", self.reads())
+        *_, conflict = self.against()
+        self.settle(conflict, "both", "Una lleva descuento")
+        self.assertNotIn("descuento", self.reads())
+        self.assertIn("descuento", self.reads("presale"))
 
     def test_the_class_the_person_says_counts_at_once(self):
         sale = self.sale()
@@ -523,10 +566,10 @@ class TopicTest(Kept):
 
     def test_the_reason_of_a_contradiction_with_something_commercial_is_not_read(self):
         ten, fifteen, conflict = self.against()
-        self.settle(conflict, "both", "Una lleva descuento")
-        self.assertIn("Una lleva descuento", self.reads())
+        self.settle(conflict, "both", "Una es para servicios")
+        self.assertIn("Una es para servicios", self.reads())
         self.say(fifteen, topic="commercial")
-        self.assertNotIn("Una lleva descuento", self.reads())
+        self.assertNotIn("Una es para servicios", self.reads())
         self.assertIn(KNOWN["text"], self.reads())
 
     def test_the_model_says_the_topic_and_a_doubt_is_commercial(self):

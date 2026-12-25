@@ -43,22 +43,36 @@ CLASSES = ("commercial", "consulting")
 COMMERCIAL_TYPES = ("presale", "negotiation")
 # What a finding is about: the deal between the two companies, or the work itself.
 TOPICS = ("commercial", "work")
+_NOT_OF_A_SYSTEM = "".join(f"(?<!{word} )" for word in (
+    "error", "refresh", "sample", "sampling", "frame", "conversion", "success", "failure", "growth"))
 # Words of a price, a cost, a margin or a payment, as they are without accents
 # or capitals. They are the usual ones, not all: the person has the last word.
 _MONEY = re.compile(
     r"(?<![a-z])(?:precios?|cuest[ae]n?|cost(?:o|os|e|es|s|ar[a-z]*|ab[a-z]+|ando|ing|ly)?|margen(?:es)?|margins?"
-    r"|descuentos?|descont(?:amos|ad[oa]s?|ando|aremos)|descuent[ae]n?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|"
+    r"|descuentos?|descont(?!ent|in|rol|ext)[a-z]+|descuent[ae]n?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|"
     # "el rate", "los rates", but not those of a system
-    r"(?<!error )(?<!refresh )(?<!sample )(?<!sampling )(?<!frame )(?<!conversion )(?<!success )(?<!failure )(?<!growth )rates?(?! limit)"
+    + _NOT_OF_A_SYSTEM + r"rates?(?! limit)"
     r"|valor(?: de la| por)? hora|valen?(?= ?(?:[$0-9]|us[$d]))|salen?(?= (?:a |unos )?(?:[$0-9]|us[$d])| en [0-9.,]+ (?:mil|k)(?![a-z]))|worth|inversion(?:es)?"
     r"|presupuest[a-z]+|budget[a-z]*|cotiz[a-z]+|quotations?|pric(?:e|es|ed|ing|ey)"
     r"|pag(?:o|os|a|as|an|ar[a-z]*|ab[a-z]+|ad[oa]s?|ando|amos|ue|ues|uen|uemos)|pay(?:s|ments?|ing|able)?|paid"
     r"|cobr(?!e(?![a-z]))[a-z]+|(?:nos|les|le|me|se) cobre|charg(?:e|es|ed|ing)|abon(?:o|os|a|an|ar[a-z]*|amos|ado)|factur(?:amos|an|ar[a-z]+|ad[oa]|ando|emos)|invoiced"
-    r"|anticipos?|(?:de|un|con) adelanto(?! de)|mensualidad(?:es)?|sin cargo|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
+    r"|anticipos?|adelantos?(?! de l)|mensualidad(?:es)?|sin cargo|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
     r"|dolar(?:es)?|dollars?|bucks?|pesos|euros?|usd|ars|eur|u[$]s)(?![a-z])|[$\u20ac\u00a3]")
-# An amount that does not say of what: taken out of a summary, where nobody looks at each sentence.
-_AMOUNT = re.compile(r"(?<![a-z])(?:mil|k|millon(?:es)?|thousand|millions?|(?:por|la|x) hora|per hour|an hour)(?![a-z])"
-                     r"|[0-9](?:k|m|mm)(?![a-z])")
+# Of the deal with the client also in a consulting meeting, where money is mostly the client's own.
+_DEAL = re.compile(
+    r"(?<![a-z])(?:" + _NOT_OF_A_SYSTEM + r"rates?(?= (?:del?|por|senior|semi|junior|se|es|son|is|are|for|per)(?![a-z]))|(?:el|los|un|nuestros?|our) rates?"
+    r"|(?:hourly|daily|day) rates?|honorarios|fees?|(?:valor|tarifa|costo|precio)(?: de la| por| la)? hora|por hora|per hour"
+    r"|(?:precio|costo|valor|price|cost)(?: de venta| total)?(?: del?| of the| for the) (?:este |this )?(?:proyecto|project|propuesta|proposal))"
+    r"(?![a-z])|[0-9] ?/ ?(?:h|hs|hr|hora|hour)(?![a-z])")
+# What a summary's sentence is taken out for besides, since nobody looks at each one: amounts that do not say of what...
+_AMOUNT = re.compile(
+    r"(?<![a-z])(?:mil|k|millon(?:es)?|thousand|millions?|lucas|(?:por|la|x) hora|per hour|an hour|(?:por|al) mes|per month"
+    r"|mensual(?:es)?|monthly|montos?|importes?|iva|vat|factur[a-z]+|invoic[a-z]+|bill(?:ed|ing|able)|quot(?:e|es|ed)|upfront"
+    r"|retainer|contra entrega|net (?=[0-9]))(?![a-z])|[0-9](?:k|m|mm)(?![a-z])|[0-9] ?/ ?(?:h|hs|hr|hora|hour|mes|month)(?![a-z])")
+# ...and a big figure or a percentage beside what a price is said with.
+_OFFER = re.compile(r"(?<![a-z])(?:propuestas?|ofertas?|offer(?:s|ed)?|proposals?|cerr(?:o|amos|ado|aron|ar)|closed|acord[a-z]+"
+                    r"|agreed|total|inicio|firma|entrega|signing|delivery|venta|vend[a-z]+|sold|sell|due)(?![a-z])")
+_FIGURE = re.compile(r"[0-9]{1,3}(?:[.,][0-9]{3})+(?![0-9])|(?<![0-9])(?!(?:19|20)[0-9]{2}(?![0-9]))[0-9]{4,}|[0-9] ?%")
 TEXT_CHARS = 500
 WHY_CHARS = 500
 SOURCE_CHARS = 200
@@ -246,8 +260,10 @@ def confirmed_lines(data_dir, project_id, work_of=None):
         if states[one["id"]] == "confirmed" and (named is None or topic_of(one) != TOPICS[0]):
             source = one["source"]
             title = source.get("title") if named is None or source.get("meeting") in named else ""
+            title = "" if named is not None and has_money(title or "") else title
             where = ", ".join(part for part in (one.get("speaker"), title, source.get("date")) if part)
-            apart = "; ".join(memory.reasons(one["id"], only_work=named is not None))  # two that hold in different cases: which is each
+            apart = "; ".join(why for why in memory.reasons(one["id"], only_work=named is not None)
+                              if named is None or not has_money(why))  # two that hold in different cases: which is each
             lines.append(f"{one['text']}{f' ({where})' if where else ''}{f' [{apart}]' if apart else ''}")
             size += len(lines[-1])
             if size > KNOWN_CHARS:  # the newest ones; every summary of the project reads this
@@ -522,11 +538,12 @@ def after_report(data_dir, project_id, identifier, shown, by, choice):
         now = row["changed"]["now"]
         _wanted(choice, ("leave", "discard", "update") if now else ("leave", "discard"))
         row["changed"] = None
-        spoke = speaks_of_money(row)
+        meeting = _meeting(data_dir, project_id, row["source"].get("meeting"))
+        spoke = speaks_of_money(row) if class_of(meeting) == CLASSES[0] else _of_the_deal(row)
         _put(memory, row, by, text=_text(now) if choice == "update" else None,
              state="discarded" if choice == "discard" else None)
         if choice == "update":
-            _set_apart(row, _meeting(data_dir, project_id, row["source"].get("meeting")), new=not spoke)
+            _set_apart(row, meeting, new=not spoke)
 
 
 def value_of(side, finding):
@@ -549,7 +566,16 @@ def topic_said(one):
 
 def speaks_of_money(one):
     """True if a finding, or the words it comes from, has a usual word of prices, costs, margins or payments."""
-    return bool(_MONEY.search(_plain(" ".join((one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))))))
+    return bool(_MONEY.search(_said_of(one)))
+
+
+def _of_the_deal(one):
+    """True if it speaks of the price or the rates of the project itself."""
+    return bool(_DEAL.search(_said_of(one)))
+
+
+def _said_of(one):
+    return _plain(" ".join((one["text"], one.get("quote", ""), (one.get("reply") or {}).get("quote", ""))))
 
 
 def _plain(text):
@@ -557,29 +583,58 @@ def _plain(text):
     return "".join(letter for letter in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(letter))
 
 
-def without_money(text):
-    """A summary without its sentences that speak of money or of an amount,
-    nor the figures of those right after one, which may go on with it. It takes
-    out too much before too little: what is of the work is in the findings."""
-    kept = []
-    for line in text.splitlines():
-        said, after = [], False
-        for sentence in re.split(r"(?<=[.!?;:])\s+", line):
-            plain = _plain(sentence)
-            after = bool(_MONEY.search(plain) or _AMOUNT.search(plain) or after and re.search(r"[0-9]", plain))
+def has_money(text):
+    """True if a sentence of a summary, a key point or a title speaks of money, or of an amount."""
+    plain = _plain(text)
+    return bool(_MONEY.search(plain) or _AMOUNT.search(plain) or _OFFER.search(plain) and _FIGURE.search(plain))
+
+
+def _said_without_money(lines):
+    """[each line without its sentences that speak of money, or None if
+    nothing is left of it]. The figures that go on with one are not left
+    either: in the sentences right after it, in the list a line opens with
+    ":", and in the rows of its table."""
+    found, block = [], ""
+    for line in lines:
+        kind = "row" if line.lstrip().startswith("|") else "item"
+        if block == "row" and kind != "row" or block == "item" and line.strip() and not re.search(r"[0-9]", line):
+            block = ""
+        if kind == "row":
+            if block or has_money(line):
+                block = "row"
+                found.append(None)
+            else:
+                found.append(line)
+            continue
+        said, after = [], bool(block)
+        for sentence in re.split(r"(?<=[.!?])\s+(?![a-z\u00e1\u00e9\u00ed\u00f3\u00fa\u00f10-9])", line):
+            after = has_money(sentence) or after and bool(re.search(r"[0-9]", sentence))
             if not after:
                 said.append(sentence)
-        if said or not line.strip():
-            kept.append(" ".join(said))
-    return "\n".join(kept).strip()
+        if after and re.sub(r"[*_\s]+$", "", line).endswith(":"):
+            block = "item"
+        found.append(" ".join(said) if said else None)
+    return found
+
+
+def without_money(text):
+    """A summary without what speaks of money. It takes out too much before
+    too little: what is of the work is in the findings a person confirmed."""
+    return "\n".join(line for line in _said_without_money(text.splitlines()) if line is not None).strip()
+
+
+def points_without_money(points):
+    """The key points that do not speak of money, whole."""
+    same = [" ".join(point.split()) for point in points]
+    return [point for point, whole, said in zip(points, same, _said_without_money(same)) if said == whole]
 
 
 def _set_apart(row, meeting, new=False):
-    """What speaks of money in a commercial meeting is commercial, whatever
-    the model said, unless a person said its topic; `new` is that it did not
-    speak of money when they did."""
-    if (class_of(meeting) == CLASSES[0] and topic_of(row) != TOPICS[0] and speaks_of_money(row)
-            and (new or not topic_said(row))):
+    """What speaks of money in a commercial meeting, or of the price or the
+    rates of the project in any, is commercial whatever the model said, unless
+    a person said its topic; `new` is that it did not speak of it when they did."""
+    apart = speaks_of_money(row) if class_of(meeting) == CLASSES[0] else _of_the_deal(row)
+    if apart and topic_of(row) != TOPICS[0] and (new or not topic_said(row)):
         row["topic"] = TOPICS[0]
         _note(row, "", "apart", TOPICS[0])
 

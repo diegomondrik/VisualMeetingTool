@@ -314,6 +314,7 @@ def project_page(view, project, meetings, knowledge, kept=(), *, shared="", tabs
             f"<section><h2>{view.t('app.project.knowledge')}</h2>"
             f"<p class=\"hint\">{view.t('app.project.knowledge_hint')}</p>"
             f"<details><summary>{view.t('app.project.knowledge_shared')}</summary>"
+            f"<p class=\"hint\">{view.t('app.project.knowledge_shared_hint')}</p>"
             f"<div class=\"summary knowledge\">{markdown(view, shared)}</div></details>"
             f"<div class=\"summary knowledge\">{markdown(view, knowledge)}</div></section>")
     return layout_page(view, project["name"], body, "projects")
