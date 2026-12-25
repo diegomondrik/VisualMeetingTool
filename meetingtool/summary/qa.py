@@ -26,6 +26,7 @@ on screen, within its span. Refused like an incomplete summary: retried once,
 then nothing is delivered.
 """
 
+import bisect
 import dataclasses
 import datetime
 import hashlib
@@ -291,9 +292,11 @@ def _dates_in(lowered):
             month = MONTHS[month] if month in MONTHS else int(month)
             if 1 <= int(day) <= 31 and 1 <= month <= 12:
                 found.append((match.start(), match.end(), (int(day), month, int(year) if year else None)))
-    taken = []
+    taken, places = [], []  # `places`, in the order of the text: only its neighbours may overlap one
     for start, end, date in sorted(found, key=lambda item: (item[2][2] is None, item[0])):
-        if not any(start < other_end and other_start < end for other_start, other_end, _ in taken):
+        at = bisect.bisect_left(places, (start, end))
+        if (at == 0 or places[at - 1][1] <= start) and (at == len(places) or end <= places[at][0]):
+            places.insert(at, (start, end))
             taken.append((start, end, date))
     return taken
 
@@ -1017,7 +1020,8 @@ def _write(path, text):
 def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
                    meeting_type=None, language=None, recording=None, endpoint=gemini.ENDPOINT, model=gemini.MODEL,
                    max_cost_usd=writer.MAX_COST_USD, retry_delays=gemini.RETRY_DELAYS, sleep=time.sleep,
-                   counters=None, add_meeting=None, channel=None, conversation_only=False, frames_channel=None):
+                   counters=None, add_meeting=None, channel=None, conversation_only=False, frames_channel=None,
+                   meeting_class=""):
     """Write the register as summary.md in frames_dir (with qa.json, and the
     reading of the frames it read), only once every request succeeded.
     `counters`, `add_meeting` and `channel` are as for writer.write_summary.
@@ -1060,7 +1064,7 @@ def write_register(frames_dir, transcript, key, *, data_dir=None, project=None, 
             raise QAError("summary.needs_title_and_date")
         data_dir = Path(data_dir) if data_dir else store.default_data_dir()
         try:
-            knowledge = store.knowledge_context(data_dir, project)
+            knowledge = store.knowledge_for(data_dir, project, meeting_type, meeting_class)
         except (store.ProjectError, OSError) as error:
             raise QAError("summary.project", project=project, error=texts.outside(error)) from error
     language = language or writer.detect_language(" ".join(said for _, _, said in turns))

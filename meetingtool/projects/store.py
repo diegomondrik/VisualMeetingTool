@@ -4,6 +4,7 @@ Layout of the data folder (outside any git repository, see check_data_dir):
 
     <data>/<project id>/project.json
     <data>/<project id>/meetings/<meeting id>/meeting.json
+    <data>/<project id>/memory/findings.json   (meetingtool.memory.records)
     <data>/<project id>/knowledge.md
 
 Only paths to recordings and transcripts are stored; their content is never
@@ -199,7 +200,8 @@ def _parse_date(value):
 
 
 def add_meeting(data_dir, project_id, title, date, meeting_type="", recording="", transcript="",
-                summary="", key_points=(), meeting_folder="", notes="", notes_by="", recording_file=None):
+                summary="", key_points=(), meeting_folder="", notes="", notes_by="", recording_file=None,
+                meeting_class=""):
     """Add a meeting to a project, rebuild its knowledge file, and return the
     meeting record. _project_dir checks the project's own folder, which also
     covers a data folder inside a git work tree. `meeting_folder`, the meeting's
@@ -207,7 +209,9 @@ def add_meeting(data_dir, project_id, title, date, meeting_type="", recording=""
     recorded only when given: a meeting added from the terminal has none. So
     are a participant's notes (`notes`, their file) and who took them
     (`notes_by`), WI-2.0.0, and the recording's size and date when it was used
-    (`recording_file`, meetingtool.app.media.signature), WI-3.0.0-3."""
+    (`recording_file`, meetingtool.app.media.signature), WI-3.0.0-3, and
+    whether it is commercial or consulting (`meeting_class`, one of
+    meetingtool.memory.records.CLASSES), WI-3.0.0-7."""
     folder = _project_dir(data_dir, project_id)
     iso_date = _parse_date(date)
     if iso_date is None:
@@ -232,6 +236,8 @@ def add_meeting(data_dir, project_id, title, date, meeting_type="", recording=""
         record["recording_file"] = recording_file
     if meeting_folder:
         record["folder"] = meeting_folder
+    if meeting_class:
+        record["meeting_class"] = meeting_class
     if notes:
         record["notes"] = str(Path(notes).resolve())
         record["notes_by"] = notes_by.strip()
@@ -301,38 +307,80 @@ def read_meeting(data_dir, project_id, meeting_id):
     return record if record["id"] == meeting_id else None
 
 
-def render_knowledge(project, meetings):
-    """The knowledge text for a project and its meetings, in date order."""
+def render_knowledge(project, meetings, confirmed=(), apart=()):
+    """The knowledge text for a project and its meetings, in date order, and
+    what a person `confirmed` of its findings, a line each. Of the meetings
+    named in `apart` it says only that there was one."""
     lines = [f"# Knowledge: {project['name']}", "", f"Client: {project.get('client') or '(not set)'}", "",
              "## Context", "", project.get("context") or "(none)", "", "## Meetings", ""]
     if not meetings:
         lines += ["(no meetings yet)", ""]
     for meeting in meetings:
+        if meeting["id"] in apart:
+            lines += [f"### {meeting['date']}: a commercial meeting", "", "(what it said is kept apart)", ""]
+            continue
         heading = f"### {meeting['date']}: {meeting['title']}"
         if meeting.get("meeting_type"):
             heading += f" ({meeting['meeting_type']})"
         lines += [heading, "", meeting.get("summary") or "(no summary yet)", ""]
         if meeting.get("key_points"):
             lines += ["Key points:", ""] + [f"- {point}" for point in meeting["key_points"]] + [""]
+    if confirmed:
+        lines += ["## Confirmed by the project", ""] + [f"- {line}" for line in confirmed] + [""]
     return "\n".join(lines)
+
+
+def _without_money(meeting):
+    """A meeting's record with nothing that speaks of money in what it says:
+    prices and rates are spoken of in consulting meetings too."""
+    from meetingtool.memory import records  # which imports this module
+
+    summary, title = meeting.get("summary") or "", meeting["title"]
+    return meeting | {
+        "title": "a meeting" if records.has_money(title) else title,
+        "summary": records.without_money(summary) or ("(what it said is kept apart)" if summary else ""),
+        "key_points": records.points_without_money(meeting.get("key_points") or ())}
+
+
+def _rendered(data_dir, project_id, only_work=False):
+    from meetingtool.memory import records  # which imports this module
+
+    meetings = list_meetings(data_dir, project_id)
+    shown = [_without_money(one) for one in meetings] if only_work else meetings
+    return render_knowledge(
+        _read_record(_project_dir(data_dir, project_id) / "project.json", ("name",)), shown,
+        records.confirmed_lines(data_dir, project_id, meetings if only_work else None),
+        {one["id"] for one in meetings if only_work and records.class_of(one) == records.CLASSES[0]})
 
 
 def rebuild_knowledge(data_dir, project_id):
     """Rewrite a project's knowledge file from all of its meetings."""
     folder = _project_dir(data_dir, project_id)
     with data_lock(data_dir):
-        text = render_knowledge(_read_record(folder / "project.json", ("name",)), list_meetings(data_dir, project_id))
+        text = _rendered(data_dir, project_id)
         disk.write_text(folder / "knowledge.md", text, newline="\n")
     return text
 
 
+def knowledge_for(data_dir, project_id, meeting_type="", meeting_class=""):
+    """The knowledge the report of a meeting reads. A commercial meeting's
+    reads everything. Any other one's reads nothing of the commercial meetings
+    but the findings that are of the work, and the summaries of the others
+    without what speaks of money (WI-3.0.0-7): consultants who take no part in
+    the commercial side read it."""
+    from meetingtool.memory import records  # which imports this module
+
+    if records.class_of({"meeting_type": meeting_type, "meeting_class": meeting_class}) == records.CLASSES[0]:
+        return knowledge_context(data_dir, project_id)
+    return _rendered(data_dir, project_id, only_work=True)
+
+
 def knowledge_context(data_dir, project_id):
-    """The accumulated knowledge the next meeting summary reads: knowledge.md,
-    or, if a creation cut short left none, the same text made from the
-    records (WI20)."""
+    """All the accumulated knowledge: knowledge.md, or, if a creation cut
+    short left none, the same text made from the records (WI20)."""
     folder = _project_dir(data_dir, project_id)
     try:
         with open(folder / "knowledge.md", encoding="utf-8") as handle:
             return handle.read()
     except FileNotFoundError:
-        return render_knowledge(_read_record(folder / "project.json", ("name",)), list_meetings(data_dir, project_id))
+        return _rendered(data_dir, project_id)

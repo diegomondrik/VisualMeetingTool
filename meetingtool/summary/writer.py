@@ -1031,7 +1031,8 @@ def check_summary(answer, headings, language, frame_names=None, praise=True):
 def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, title=None, date=None,
                   meeting_type=None, language=None, recording=None, endpoint=None, model=gemini.MODEL,
                   max_cost_usd=None, retry_delays=gemini.RETRY_DELAYS, sleep=time.sleep, counters=None,
-                  add_meeting=None, notes=None, notes_author="", channel=None, conversation_only=False):
+                  add_meeting=None, notes=None, notes_author="", channel=None, conversation_only=False,
+                  meeting_class=""):
     """Write the summary as summary.md in frames_dir and, with a project, add
     the meeting to it. `counters` is a spending meter shared with the other
     stages of a run (default: its own); `add_meeting` replaces
@@ -1044,7 +1045,9 @@ def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, t
     `endpoint` that provider's address (by default its own). With `channel`,
     the summary is written through it instead, with no key.
     `conversation_only` writes it from the transcript (and the notes) alone:
-    no reading of frames is looked for, and it may name none."""
+    no reading of frames is looked for, and it may name none.
+    `meeting_class`, with `meeting_type`, says what of the project's knowledge
+    it reads (store.knowledge_for)."""
     try:
         spec = providers.model(model)
     except gemini.ReadingError as error:
@@ -1082,7 +1085,7 @@ def write_summary(frames_dir, transcript, key, *, data_dir=None, project=None, t
     if project:
         data_dir = Path(data_dir) if data_dir else store.default_data_dir()
         try:
-            knowledge = store.knowledge_context(data_dir, project)
+            knowledge = store.knowledge_for(data_dir, project, meeting_type, meeting_class)
         except (store.ProjectError, OSError) as error:
             raise SummaryError("summary.project", project=project, error=texts.outside(error)) from error
     language = language or detect_language(" ".join(text for _, _, text in turns))

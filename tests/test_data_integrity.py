@@ -544,7 +544,13 @@ class KeptRegisterTest(Processing):
     def test_a_save_that_meets_an_unreadable_record_ends_failed_and_leaves_no_result(self):
         store.add_meeting(self.data, self.project, "Relevamiento", "2026-09-10", summary="Antes.")
         record = next((self.data / self.project / "meetings").glob("*/meeting.json"))
-        record.write_bytes(record.read_bytes()[:40])
+        answer = self.fake.script[0]
+
+        def damaged_meanwhile(first, count):
+            record.write_bytes(record.read_bytes()[:40])
+            return answer(first, count)
+
+        self.fake.script[:] = [damaged_meanwhile]
         failed = self.process(with_recording=False, format="qa")
         self.assertEqual((failed["state"], failed["failed_stage_name"]), ("failed", "saving"))
         self.assertIn(str(record), failed["error"])
@@ -553,6 +559,15 @@ class KeptRegisterTest(Processing):
         self.assertEqual(list(results.iterdir()) if results.is_dir() else [], [])
         self.assertIsNotNone(failed["kept"])
         self.assertEqual(len(list((self.data / self.project / "meetings").glob("*/meeting.json"))), 1)
+
+    def test_a_record_that_was_unreadable_already_stops_it_with_nothing_paid(self):
+        # What a consulting meeting reads is made from the records (WI-3.0.0-7).
+        store.add_meeting(self.data, self.project, "Relevamiento", "2026-09-10", summary="Antes.")
+        record = next((self.data / self.project / "meetings").glob("*/meeting.json"))
+        record.write_bytes(record.read_bytes()[:40])
+        failed = self.process(with_recording=False, format="qa")
+        self.assertEqual((failed["state"], failed["kept"], self.fake.requests), ("failed", None, []))
+        self.assertIn(str(record), failed["error"])
 
 
 if __name__ == "__main__":

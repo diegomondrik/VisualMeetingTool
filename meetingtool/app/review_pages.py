@@ -237,8 +237,9 @@ def _versions_table(view, meeting, rows, changed):
             f"<th>{view.t('app.version.col')}</th><th>{view.t('app.version.what')}</th><th>Word</th></tr>{lines}</table></section>")
 
 
-def edit_page(view, meeting, sections, rows, changed, editing=None):
-    """The report, section by section, and its versions (sketch, screen 6)."""
+def edit_page(view, meeting, sections, rows, changed, editing=None, findings=""):
+    """The report, section by section, and its versions (sketch, screen 6).
+    `findings` says which of the project's findings a correction left behind."""
     parts = []
     for one in sections:
         level = min(one.level + 1, 6)
@@ -259,5 +260,5 @@ def edit_page(view, meeting, sections, rows, changed, editing=None):
             f"aria-label=\"{view.t('app.edit.edit_what', section=one.heading)}\">{view.t('app.edit.edit')}</a>")
         parts.append(f"<section><div class=\"edit-head\">{head}{button}</div>{_text(view, one.body)}</section>")
     return _page(view, meeting, view.say("app.edit.title"), (
-        f"<p class=\"hint\">{view.t('app.edit.hint')}</p>" + _versions_table(view, meeting, rows, changed)
+        f"{findings}<p class=\"hint\">{view.t('app.edit.hint')}</p>" + _versions_table(view, meeting, rows, changed)
         + f"<div class=\"summary sections\">{''.join(parts)}</div>"))

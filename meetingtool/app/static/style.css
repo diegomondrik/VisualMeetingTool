@@ -147,3 +147,41 @@ label.notice { display: block; }
   ul.alerts li { flex-wrap: wrap; }
   .edit-head h2, .edit-head h3, .edit-head h4 { margin: 8px 0; min-width: 0; overflow-wrap: anywhere; }
 }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px 24px; border-bottom: 1px solid var(--line); margin: 12px 0 16px; }
+.tabs a { padding: 8px 0; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
+.tabs a.on { color: var(--accent); font-weight: 600; border-color: var(--accent); }
+.finding { border-top: 1px solid var(--line); padding: 14px 0; overflow-wrap: anywhere; }
+.finding:first-of-type { border-top: 0; }
+.finding p { margin: 2px 0; }
+.finding details { margin: 8px 0 0; }
+.finding form p.actions, .finding details > .actions { margin-top: 8px; }
+.head { display: flex; justify-content: space-between; gap: 16px; align-items: start; }
+.state { white-space: nowrap; font-size: 0.85rem; border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px;
+  background: var(--paper); }
+.state.ok { color: var(--good); border-color: var(--good); }
+.state.no { color: var(--bad); border-color: var(--bad); }
+.choices { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 18px; margin-top: 8px; }
+form .choices label.inline { margin: 4px 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.filters input, .filters select { min-width: 0; }
+.filters input { flex: 1 1 220px; }
+.filters select { flex: 0 1 auto; max-width: 220px; }
+form:has(select[name="kind"] option[value="question"]:checked) .add-state { display: none; }  /* it has no answer yet */
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pair > div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; overflow-wrap: anywhere; min-width: 0; }
+.pair .datum { font-size: 1.3rem; font-weight: 700; margin: 4px 0; }
+.actions > details.do { margin: 0; }
+details.do > summary { list-style: none; }
+details.do > summary::-webkit-details-marker { display: none; }
+details.do[open] { flex-basis: 100%; }
+button.link { background: none; color: var(--accent); padding: 0; text-decoration: underline; }
+table.counts td:nth-child(2) { text-align: right; }
+@media (max-width: 600px) {
+  .pair { grid-template-columns: 1fr; }
+  .head { flex-wrap: wrap; gap: 4px 12px; }
+  .filters select { flex: 1 1 100%; max-width: 100%; }
+  table.meetings, table.meetings tbody, table.meetings tr, table.meetings td { display: block; border: 0; }
+  table.meetings tr:first-child { display: none; }
+  table.meetings tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+  table.meetings td { padding: 2px 5px; }
+}

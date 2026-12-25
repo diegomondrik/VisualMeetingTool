@@ -1,0 +1,82 @@
+schema_version: "1"
+id: 01MAPVRW8S75M4FVDQM79NC4MP
+objective: >
+  Seventh work of version 3.0.0, with the sketch the owner approved on
+  2026-12-25 («apruebo el boceto, construí el trabajo 7»): a project remembers
+  the findings of its meetings (rules, requirements, facts and questions
+  without an answer), each with the words said, who said them and when; a
+  person confirms, corrects or discards them and settles the contradictions
+  between meetings; and a requirements document in Word is made from them.
+lane: standard
+affected_surfaces:
+  - "README.md"
+  - "docs/MAINTAINING.md"
+  - "docs/manual/user-manual.html"
+  - "meetingtool/app/company.py"
+  - "meetingtool/app/jobs.py"
+  - "meetingtool/app/library.py"
+  - "meetingtool/app/memory.py"
+  - "meetingtool/app/memory_pages.py"
+  - "meetingtool/app/pages.py"
+  - "meetingtool/app/review_pages.py"
+  - "meetingtool/app/reviews.py"
+  - "meetingtool/app/server.py"
+  - "meetingtool/app/static/app.js"
+  - "meetingtool/app/static/style.css"
+  - "meetingtool/memory/__init__.py"
+  - "meetingtool/memory/finding.py"
+  - "meetingtool/memory/numbers.py"
+  - "meetingtool/memory/records.py"
+  - "meetingtool/memory/requirements.py"
+  - "meetingtool/projects/store.py"
+  - "meetingtool/report/document.py"
+  - "meetingtool/summary/qa.py"
+  - "meetingtool/summary/writer.py"
+  - "meetingtool/texts/en.py"
+  - "meetingtool/texts/es.py"
+  - "tests/test_app.py"
+  - "tests/test_d1_hallazgos_arquitecto.py"
+  - "tests/test_data_integrity.py"
+  - "tests/test_memory.py"
+  - "tests/test_texts.py"
+  - "docs/evidence/01MAPVRW8S75M4FVDQM79NC4MP/**"
+  - ".ingol/work-items/01MAPVRW8S75M4FVDQM79NC4MP/**"
+acceptance:
+  - id: AC01
+    description: >
+      Findings are looked for at the end of a meeting when its form asked for
+      it, or for an earlier meeting only when the person asks, after the page
+      says what is sent, to whom and how it is paid. Only text is sent, under
+      the spending caps. A failure does not lose the meeting or its report.
+  - id: AC02
+    description: >
+      Each finding of a meeting keeps words that are in its transcript, with
+      who said them and when taken from there. One whose words nobody said, or
+      with a figure, a date or an address the meeting does not have, is left
+      out and counted. Nothing is confirmed until a person says so.
+  - id: AC03
+    description: >
+      A contradiction shows the datum of each meeting and only a person
+      settles it; it can be undone, and nothing is deleted. A record that
+      cannot be read is never written over, and an old page does not write
+      over a newer change.
+  - id: AC04
+    description: >
+      The requirements document is made with no AI and separates what is
+      confirmed, what is still to settle, what was only proposed and the
+      questions without an answer, each with its source. What was not reviewed
+      stays out, and so do the findings of a commercial topic unless asked
+      for; the page says how much. The documents before are not touched.
+  - id: AC05
+    description: >
+      The next summary of the project reads what is confirmed. The owner asked
+      on 2026-12-25 that what is commercial be kept apart («hacé la corrección
+      en el trabajo 7»): each finding is commercial (the deal with the client:
+      price, cost, margins, payment) or of the work, a person may change it,
+      and the report of a meeting that is not commercial reads neither the
+      commercial findings nor the summaries of commercial meetings, nor the
+      sentences about prices, rates or payments of any other summary, which
+      stay in the report of the meeting where they were said. When a report
+      is corrected, the page names the findings that came from that line and
+      the person decides. Deleting images leaves the findings whole. The
+      project's tests pass on the pull request.
