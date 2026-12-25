@@ -365,6 +365,21 @@ def set_training_off(data_dir, value):
     _change(data_dir, lambda settings: settings.update(chatgpt_training_off=value == "yes"))
 
 
+# What is done with what a new report says it could not know (WI-3.0.0-6): the person is told, or it is looked at.
+REVIEW_MODES = ("ask", "auto")
+
+
+def reviews_mode(data_dir):
+    chosen = _read(data_dir).get("reviews")
+    return chosen if chosen in REVIEW_MODES else REVIEW_MODES[0]
+
+
+def set_reviews_mode(data_dir, value):
+    if value not in REVIEW_MODES:
+        raise SettingsError("app.settings.unknown_reviews", value=str(value)[:40])
+    _change(data_dir, lambda settings: settings.update(reviews=value))
+
+
 def logo_path(data_dir):
     for name in LOGO_NAMES.values():
         path = Path(data_dir) / name

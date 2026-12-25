@@ -130,7 +130,7 @@ class RegisterTest(Processing):
     def test_an_answer_that_relied_on_the_screen_is_marked(self):
         question = SimpleNamespace(id="P1", question="¿Cuánto?", start=0, end=9, status="resolved", asked_by="Ana",
                                    answers=[("Bruno", "este de acá")], agreement="", pending="", deadline="",
-                                   screen=True, screen_quote="este de acá")
+                                   screen=True, screen_quote="este de acá", earlier=None)
         self.assertIn("no verificado: no se miró la pantalla", qa.render([question], {}, {}, ES, True))
         self.assertIn("sin imagen disponible", qa.render([question], {}, {}, ES))
 

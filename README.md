@@ -253,6 +253,13 @@ speaking English. Everything the program says is an entry of
 comes from outside the program (Google's reason for refusing a request, a
 system error) is shown as it came, below the application's own sentence.
 
+From a meeting's page the person can look again at a few minutes of it, to
+settle what the report could not know or to have more detail: the program finds
+the moment with no AI, says what it will send and what it costs, and proposes a
+change with the screen and the words it comes from. Nothing changes until it is
+accepted. The report can also be corrected there, part by part, with no AI;
+each change makes a new version of the Word and keeps the ones before.
+
 The company's name and logo appear at the top of every screen and in the
 tab's name. The logo is a PNG or JPG of up to 1 MB; it is checked to be a real
 image and kept written again, and an SVG is refused, since it could carry a

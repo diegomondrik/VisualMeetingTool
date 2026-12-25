@@ -29,6 +29,7 @@ from meetingtool.app import company, jobs, library
 from meetingtool.projects import store
 from meetingtool.reading import gemini
 from meetingtool.report import document
+from meetingtool.review import proposal, stretch, versions
 from meetingtool.summary import providers, writer
 from tests import test_qa, test_report, test_summary
 from tests.test_app import Processing, Running
@@ -183,6 +184,7 @@ OUTSIDE_RAISES = {
     ("meetingtool/summary/qa.py", "ValueError"): "caught on the next line and said as meeting.bad_date",
     ("meetingtool/report/__main__.py", "argparse.ArgumentTypeError"): "the terminal's argument parser says it",
     ("meetingtool/app/media.py", "library.NotFound"): "never said: the server answers app.not_found (WI-3.0.0-3)",
+    ("meetingtool/app/reviews.py", "library.NotFound"): "never said: the server answers app.not_found (WI-3.0.0-6)",
     ("meetingtool/app/library.py", "NotFound"): "never said: the server answers app.not_found",
     ("meetingtool/app/server.py", "library.NotFound"): "never said: the server answers app.not_found",
     ("meetingtool/app/jobs.py", "library.NotFound"): "never said: the server answers app.not_found (WI20)",
@@ -194,6 +196,7 @@ SAYING = {"Message", "t", "say", "markup", "said"}
 # Every text of the page's script that is not for a person: addresses, names of
 # fields, events and elements, headers.
 SCRIPT_TECHNICAL = {
+    "review", "/review/",
     "X-MeetingTool", "1", "{}", "{", "}", "use strict", "US$", "es", ".", ",", ".message", "bad", "POST", "PUT",
     "Content-Type", "application/json", "application/octet-stream", "same-origin", "file", "radio", "submit",
     "form[data-api]", "project", "/p/", "button[data-open]", "click", "/api/open", "?name=", "template",
@@ -463,6 +466,7 @@ class ScreensLanguageTest(Running):
                                            meeting_folder=f"{library.RESULTS_DIR}/{folder.name}")
         self.terminal = store.add_meeting(self.data, self.project, TERMINAL, "2026-09-10", "presale",
                                           summary="Omega", key_points=["Omega"])
+        self.add_reviews(folder)
         loose = self.data / LOOSE
         loose.mkdir()
         (loose / writer.OUTPUT_NAME).write_text(f"## Summary\n\nOmega [{frame}].\n", encoding="utf-8")
@@ -479,13 +483,38 @@ class ScreensLanguageTest(Running):
         self.app.runner.jobs[job.id] = job
         self.job = job.id
 
+    def add_reviews(self, folder):
+        """What the screens of a review and of the report's versions show (WI-3.0.0-6)."""
+        transcript, video = self.tmp / "t.txt", self.tmp / "v.mp4"
+        transcript.write_text("[00:00:05] Omega\n[00:10:00] Omega\n", encoding="utf-8")
+        video.write_bytes(b"x")
+        store.change_meeting(self.data, self.project, self.processed["id"], transcript=str(transcript), recording=str(video))
+        writer.keep_alerts(folder, [{"second": second, "section": "Omega", "text": "Omega"} for second in (5, 600)])
+        section = versions.sections((folder / writer.OUTPUT_NAME).read_text(encoding="utf-8"))[0]
+        screens = [stretch.Screen(5.0, (folder / "frame_007_t00-12-34.jpg").read_bytes())]
+        self.reviews = [proposal.keep(
+            folder, proposal.Asked("Omega", section, 0, 180, 5, alert), dict(found), screens, by="person", cost_usd=0.01,
+            unknown_usd=0, subscription=False)["id"] for alert, found in (
+                ("a1", {"state": "unread", "why_not": "Omega"}),
+                ("", {"state": "proposed", "before": "", "after": "Omega", "note": "Omega", "quote": "Omega", "screen": 1}),
+                ("", {"state": "accepted", "before": "Omega", "after": "Omega", "version": 2}),
+                ("", {"state": "discarded", "before": "Omega", "after": "Omega"}))]
+        rows = [{"n": 1, "kind": "original", "utc": "2026-09-25T10:00:00Z", "sha256": ""},
+                {"n": 2, "kind": "edit", "utc": "2026-09-26T10:00:00Z", "sha256": ""},
+                {"n": 3, "kind": "review", "utc": "2026-09-27T10:00:00Z", "sha256": "0", "from": 0, "to": 180}]
+        (folder / versions.DIR).mkdir()
+        (folder / versions.DIR / versions.RECORD).write_text(json.dumps({"versions": rows}), encoding="utf-8")
+
     def screens(self):
         """{what: (status, page)} of every screen, and of the answers the page's
         script reads."""
         pid, processed, terminal = self.project, self.processed["id"], self.terminal["id"]
         said = {}
         for path in ("/", f"/p/{pid}", f"/p/{pid}/new", f"/p/{pid}/m/{processed}", f"/p/{pid}/m/{terminal}",
-                     f"/r/{LOOSE}", "/settings", f"/job/{self.job}", "/no-such-page"):
+                     f"/r/{LOOSE}", "/settings", f"/job/{self.job}", "/no-such-page",
+                     *(f"/p/{pid}/m/{processed}/{more}" for more in (
+                         "edit", "edit?section=0", "review?ask=omega", "review?ask=kappa", "review?alert=a2", "review?ask=",
+                         *(f"review/{one}" for one in self.reviews)))):
             status, _, body = self.request("GET", path)
             said[path] = (status, body.decode("utf-8"))
         # The settings' other branches: no key and no template, then a template that can no longer be used
@@ -500,6 +529,12 @@ class ScreensLanguageTest(Running):
         (self.data / document.TEMPLATE_NAME).write_bytes(template)
         return {path: (status, body if isinstance(body, str) else body.decode("utf-8"))
                 for path, (status, body) in said.items()}
+
+    def without_report(self, text):
+        """The page without what the meeting's report says, where its video is and the word that was looked for."""
+        for data in ("omega", "kappa", "Resumen ejecutivo", "The data of the meeting", "[frame_007_t00-12-34.jpg]", str(self.tmp / "v.mp4")):
+            text = text.replace(data, " ")
+        return text
 
     def answers(self):
         """What the page's script shows, from the server's answers: a job that
@@ -530,7 +565,7 @@ class ScreensLanguageTest(Running):
         paths = (str(self.data.resolve()), str(self.data))
         for path, (status, page) in self.screens().items():
             text, script = visible(page)
-            self.assertEqual(leftover_words(text), [], path)
+            self.assertEqual(leftover_words(self.without_report(text)), [], path)
             self.assertEqual(leftover_words(" ".join(script.values())), [], path)
             self.assertIn(f'lang="{PSEUDO}"', page, path)
         for answer in self.answers():
@@ -542,7 +577,7 @@ class ScreensLanguageTest(Running):
             paths = (str(self.data.resolve()), str(self.data))
             for path, (status, page) in self.screens().items():
                 text, script = visible(page)
-                self.assertEqual(OTHER_WORDS[language].findall(without_data(text)), [], (language, path))
+                self.assertEqual(OTHER_WORDS[language].findall(without_data(self.without_report(text))), [], (language, path))
                 self.assertEqual(OTHER_WORDS[language].findall(without_data(" ".join(script.values()))), [],
                                  (language, path))
                 self.assertIn(f'lang="{language}"', page)

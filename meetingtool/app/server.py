@@ -37,10 +37,11 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from meetingtool import models, spending, texts
-from meetingtool.app import company, jobs, library, media, pages
+from meetingtool.app import company, jobs, library, media, pages, review_pages, reviews
 from meetingtool.channels import chatgpt
 from meetingtool.projects import store
 from meetingtool.reading import gemini
+from meetingtool.review import ReviewError, proposal, versions
 from meetingtool.summary import providers
 
 
@@ -311,7 +312,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._html(pages.settings_page(view, lengths, company.company(data_dir), template, problem,
                                                   self._models(), self._payment(),
                                                   company.caps(data_dir), self._month(view),
-                                                  company.caps_problem(data_dir)))
+                                                  company.caps_problem(data_dir),
+                                                  (company.reviews_mode(data_dir), reviews.MOST_AUTOMATIC)))
         if path == "/" + EXAMPLE_NAME:
             name = view.say("app.template.example_file")
             return self._send(200, app.example_template(), DOCX_TYPE,
@@ -343,7 +345,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 base = f"/p/{quote(project_id)}/m/{quote(record['id'])}/f/"
                 return self._html(pages.result_page(view, record["title"], pages.project_crumbs(view, project),
                                                     record, entry["result"], base, f"{project_id}/{record['id']}",
-                                                    project_id, media.video(record)))
+                                                    project_id, media.video(record),
+                                                    **self._review(view, project_id, record["id"])))
+            if parts[2] == "m" and len(parts) >= 5 and parts[4] in ("review", "edit", "at"):
+                return self._get_review(view, reviews.open_meeting(data_dir, project_id, parts[3]), parts[4:],
+                                        {name: values[0] for name, values in parse_qs(address.query).items()})
             if parts[2] == "m" and len(parts) == 6 and parts[4] == "f":
                 name = report_name(library.meeting_record(data_dir, project_id, parts[3])["title"]) \
                     if parts[5] == library.REPORT_NAME else None
@@ -358,6 +364,46 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 name = report_name(parts[1]) if parts[3] == library.REPORT_NAME else None
                 return self._file(library.loose_file(data_dir, parts[1], parts[3]), name)
         raise library.NotFound(path)
+
+    def _review(self, view, project_id, meeting_id):
+        """What a meeting's screen says of its reviews and versions; a
+        meeting without a report of its own says nothing."""
+        try:
+            meeting = reviews.open_meeting(self.app.data_dir, project_id, meeting_id)
+            shown = reviews.shown(meeting)
+        except (library.NotFound, ReviewError):
+            return {}
+        return {"review": review_pages.meeting_block(view, meeting, shown), "edit": review_pages.address(meeting, "edit")}
+
+    def _get_review(self, view, meeting, parts, query):
+        """The screens under a meeting's: /review, /review/<id>[/image], /edit and /at."""
+        if parts == ["at"]:
+            return self._send(200, reviews.video_image(meeting, query.get("second")), "image/jpeg")
+        if parts == ["edit"]:
+            sections, rows = versions.sections(meeting.text), versions.listed(meeting.folder)
+            chosen = query.get("section", "")
+            editing = int(chosen) if chosen.isascii() and chosen.isdigit() and len(chosen) < 6 else None
+            return self._html(review_pages.edit_page(view, meeting, sections, rows, versions.changed_outside(meeting.folder, rows),
+                                                     editing if editing is not None and editing < len(sections) else None))
+        if parts == ["review"]:
+            if not query.get("alert") and not query.get("from"):
+                question = " ".join(query.get("ask", "").split())[:proposal.QUESTION_CHARS]
+                if not question:
+                    raise ReviewError("review.needs_question")
+                return self._html(review_pages.moments_page(view, meeting, question, reviews.moments(meeting, question)))
+            asked, turns, pays = reviews.choose(meeting, query), meeting.turns, reviews.way_to_pay(self.app.data_dir)
+            return self._html(review_pages.confirm_page(
+                view, meeting, asked, versions.sections(meeting.text), reviews.said_at(turns, asked.second), pays,
+                0.0 if pays["chatgpt"] else reviews.most_cost(pays, asked, turns),
+                media.video(meeting.record)["state"] in ("there", "changed")))
+        if parts[0] == "review" and len(parts) in (2, 3):
+            review, image = reviews.review_of(meeting, parts[1]), proposal.image(meeting.folder, parts[1])
+            if len(parts) == 2:
+                return self._html(review_pages.result_page(view, meeting, review, image is not None,
+                                                           len(versions.listed(meeting.folder))))
+            if parts[2] == "image" and image is not None:
+                return self._file(image)
+        raise library.NotFound("/".join(parts))
 
     def _models(self):
         """What Settings shows of the models: the one of each task, and what
@@ -441,6 +487,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/api/payment":
             company.set_payment(data_dir, data.get("payment"))
             return self._json({"payment": data["payment"]})
+        if path == "/api/reviews":
+            company.set_reviews_mode(data_dir, data.get("reviews"))
+            return self._json({"saved": True})
+        if path == "/api/review/offset":
+            return self._json({"offset": reviews.set_offset(data_dir, data.get("project"), data.get("meeting"),
+                                                            data.get("offset"))})
+        if path == "/api/review/start":
+            return self._json({"job": app.runner.start(reviews.check_request(data, data_dir)).id})
+        if path == "/api/review/accept":
+            return self._json({"version": reviews.accept(data_dir, data)})
+        if path == "/api/review/discard":
+            reviews.discard(data_dir, data)
+            return self._json({"discarded": True})
+        if path == "/api/report/section":
+            return self._json({"version": reviews.save_section(data_dir, data)})
         if path == "/api/chatgpt/check":
             return self._json({"state": app.runner.codex.status(fresh=True).state})
         if path == "/api/chatgpt/training":
@@ -499,6 +560,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not isinstance(target, str):
                 raise library.NotFound(path)
             parts = target.split("/")
+            if len(parts) == 3:  # a version of a meeting's report
+                meeting = reviews.open_meeting(data_dir, parts[0], parts[1])
+                word = versions.word_of(meeting.folder, int(parts[2])) if re.fullmatch(r"[0-9]{1,4}", parts[2]) else None
+                if word is None:
+                    raise library.NotFound(target)
+                app.opener(word)
+                return self._json({"opened": True})
             report = (library.meeting_file(data_dir, parts[0], parts[1], library.REPORT_NAME) if len(parts) == 2
                       else library.loose_file(data_dir, parts[0], library.REPORT_NAME))
             app.opener(report)

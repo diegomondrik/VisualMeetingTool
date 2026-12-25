@@ -56,7 +56,8 @@ USES = ("screen", "conversation")
 KEPT_RECORD = "kept.json"
 STAGE_KEYS = {"frames": "app.stage.frames", "reading": "app.stage.reading", "summary": "app.stage.summary",
               "qa": "app.stage.qa", "report": "app.stage.report", "preparing": "app.stage.preparing",
-              "saving": "app.stage.saving"}
+              "saving": "app.stage.saving", "looking": "app.stage.looking", "review": "app.stage.review",
+              "reviews": "app.stage.reviews"}
 
 
 # A run going on, or waiting for the person: no other one starts.
@@ -116,12 +117,15 @@ class Job:
         self.id = secrets.token_hex(8)
         self.request = request
         self.state = "running"  # running, paused, done, failed
-        self.stages = [Stage(name) for name in ("frames", "reading", request["format"], "report")]
+        names = ("looking", "review") if request.get("kind") == "review" else (
+            "frames", "reading", request["format"], "report", *(("reviews",) if request.get("auto_reviews") else ()))
+        self.stages = [Stage(name) for name in names]
         self.counters = gemini.new_counters()
         self.error = ""  # the message of what failed: a texts.Message, or text
         self.failed_stage = ""
         self.meeting_id = ""
         self.run_id = ""
+        self.review_id = ""  # what a review of a stretch found (meetingtool.review.proposal)
         self.before = 0.0  # what earlier attempts at this meeting used
         self.pause = None  # while the subscription cannot go on, or a cap could be passed (see Runner._wait)
         self.decision = None  # what the person chose then: again, key, allow, stop
@@ -144,6 +148,7 @@ class Job:
                 "spent_usd": round(self.counters["spent"], 4), "before_usd": round(self.before, 4),
                 "max_cost_usd": self.request["max_cost"], "seconds": round(seconds, 1), "error": error, "detail": detail,
                 "failed_stage": label(self.failed_stage, language), "failed_stage_name": self.failed_stage,
+                "kind": self.request.get("kind", "meeting"), "review": self.review_id,
                 "meeting": self.meeting_id, "kept": self.kept, "pause": self._pause_as_dict(pause, language)}
 
     @staticmethod
@@ -243,17 +248,23 @@ def check_request(data, data_dir, uploads, meeting_types, languages, videos=None
             "notes": notes,
             "notes_by": notes_by if notes is not None else "", "max_cost": float(max_cost), "models": chosen,
             "model": chosen["summary" if kind == "summary" else "register"],
-            "payment": payment}
+            "payment": payment,
+            # Only a meeting whose screens are sent is looked at again without asking (WI-3.0.0-6).
+            "auto_reviews": use == "screen" and company.reviews_mode(data_dir) == "auto"}
 
 
 def uses_chatgpt(payment, kind):
     """True if that way of paying does something of a run with ChatGPT: with
-    the combined one, only the summary."""
+    the combined one, the summary and the reviews."""
+    if kind == "review":
+        return models.WAYS[payment]["review"][0] == "chatgpt"
     return payment == "chatgpt" or (payment == "combined" and kind == "summary")
 
 
 def tasks_of(request):
     """What a run asks of a model (models.TASKS)."""
+    if request["format"] == "review":
+        return ("review",)
     looks = () if request.get("use") == "conversation" else ("reading",)
     return (*looks, "summary" if request["format"] == "summary" else "register")
 
@@ -582,12 +593,7 @@ class Runner:
 
     def start(self, request, wait=False):
         check_models(request)
-        keys = {}  # every key the run needs, before anything is spent
-        for provider in paid_providers(request):
-            keys[provider.name] = self.read_key() if provider is providers.GEMINI else self.read_key(provider.key_name)
-            if not keys[provider.name]:
-                raise JobError("app.run.no_key") if provider is providers.GEMINI else JobError(
-                    "app.run.no_key_for", provider=provider.label)
+        keys = self._keys(request)
         if uses_chatgpt(request.get("payment", "keys"), request["format"]):
             self.codex.check()
         with self.lock:
@@ -596,11 +602,22 @@ class Runner:
             check_models(request)  # from here on the list cannot change (idle)
             job = Job(request)
             self.jobs[job.id] = job
-        thread = threading.Thread(target=self._run, args=(job, keys), daemon=True)
+        work = self._run_review if request.get("kind") == "review" else self._run
+        thread = threading.Thread(target=work, args=(job, keys), daemon=True)
         thread.start()
         if wait:
             thread.join()
         return job
+
+    def _keys(self, request):
+        """Every key the run needs, before anything is spent."""
+        keys = {}
+        for provider in paid_providers(request):
+            keys[provider.name] = self.read_key() if provider is providers.GEMINI else self.read_key(provider.key_name)
+            if not keys[provider.name]:
+                raise JobError("app.run.no_key") if provider is providers.GEMINI else JobError(
+                    "app.run.no_key_for", provider=provider.label)
+        return keys
 
     @contextlib.contextmanager
     def idle(self):
@@ -711,6 +728,87 @@ class Runner:
         finally:
             stage.started = time.monotonic()
         stage.state = "running"
+
+    def _run_review(self, job, keys):
+        """Look at a stretch of a meeting for the person: what it finds is
+        kept next to the report, which does not change."""
+        from meetingtool.app import reviews
+        from meetingtool.review import proposal, stretch
+
+        request, done = job.request, False
+        try:
+            meeting = reviews.open_meeting(self.data_dir, request["project"], request["meeting"])
+            asked, path, turns = request["asked"], reviews.video_path(meeting), meeting.turns
+            meter = job.counters["meter"] = spending.Meter(
+                self.data_dir, request["project"], meeting.folder.name, request["max_cost"],
+                lambda: company.caps(self.data_dir, paying=True), functools.partial(self._ask, job))
+            screens = self._stage(job, "looking", lambda: stretch.screens(path, asked.start, asked.end, meeting.offset))
+            if not screens:
+                job.failed_stage = "looking"
+                raise JobError("review.no_screens")
+            language = reviews.language_of(meeting.text)
+            found = self._paid_stage(job, "review", self._channel(request, "review", keys), lambda channel: proposal.ask(
+                asked, turns, screens, language, channel=channel, counters=job.counters,
+                max_cost_usd=request["max_cost"], retry_delays=self.retry_delays, sleep=self.sleep))
+            record = proposal.keep(meeting.folder, asked, found, screens, by="person", cost_usd=job.counters["spent"],
+                                   unknown_usd=job.counters["unknown"], subscription=job.stages[1].subscription)
+            if job.stages[1].subscription:
+                spending.note_subscription(self.data_dir, meter.month, request["project"], meeting.folder.name)
+            job.meeting_id, job.review_id, done = request["meeting"], record["id"], True
+        except library.NotFound:
+            job.error = texts.Message("app.not_found")
+        except Exception as error:  # every failure ends the job with its reason
+            job.error = error.message if isinstance(error, texts.Failure) else texts.Message(
+                "app.unexpected", detail=texts.External(str(error) or error.__class__.__name__))
+        finally:
+            job.failed_stage = "" if done else job.failed_stage or "looking"
+            job.meeting_id = request["meeting"]
+            job.seconds = time.monotonic() - job.started
+            job.state = "done" if done else "failed"
+
+    def _automatic_reviews(self, job):
+        """At the end of a meeting already saved, look at what its report says
+        it could not know (the person chose so in Settings). It never asks:
+        what does not fit the cap of the automatic reviews, or the plan's
+        quota, stays for the person. Whatever fails here fails nothing else."""
+        from meetingtool.app import reviews
+        from meetingtool.review import proposal
+
+        stage = next(one for one in job.stages if one.name == "reviews")
+        counters, made = gemini.new_counters(), []
+        stage.begin(counters)
+        try:
+            request = {"format": "review", "payment": job.request["payment"], "models": job.request["models"]}
+            channel = self._channel(request, "review", self._keys(request))
+            stage.subscription = channel.free
+            caps = company.caps(self.data_dir, paying=True)
+
+            def no(*_):
+                raise JobError("app.run.stopped_at_cap")
+
+            meter = counters["meter"] = spending.Meter(
+                self.data_dir, job.request["project"], job.run_id, caps["reviews"],
+                lambda: company.caps(self.data_dir, paying=True), no)
+
+            def review(meeting, asked, screens, turns):
+                if self.closed:
+                    raise JobError("app.run.closed")
+                before = counters["spent"], counters["unknown"]
+                found = proposal.ask(asked, turns, screens, reviews.language_of(meeting.text), channel=channel,
+                                     counters=counters, max_cost_usd=caps["reviews"], retry_delays=self.retry_delays,
+                                     sleep=self.sleep, optional=True)
+                proposal.keep(meeting.folder, asked, found, screens, by="application",
+                              cost_usd=counters["spent"] - before[0], unknown_usd=counters["unknown"] - before[1],
+                              subscription=channel.free)
+                made.append(asked)
+
+            reviews.automatic(self.data_dir, job.request["project"], job.meeting_id, review)
+            if made and channel.free:
+                spending.note_subscription(self.data_dir, meter.month, job.request["project"], job.run_id)
+        except Exception:  # noqa: BLE001 - the meeting is saved, and what was not looked at is listed in it
+            pass
+        stage.add(counters)
+        stage.state = "done" if made else "skipped"
 
     def _run(self, job, keys):
         # Imported here: the frames need av and numpy, the report python-docx.
@@ -844,7 +942,7 @@ class Runner:
                    "cost_usd": round(job.counters["spent"], 4), "seconds": round(time.monotonic() - job.started, 1),
                    # what earlier attempts that failed paid for this meeting (WI20's review, P3-5)
                    "paid_before_usd": round(already, 4), "unknown_before_usd": round(unknown, 4),
-                   "stages": [stage.as_dict() for stage in job.stages],
+                   "stages": [stage.as_dict() for stage in job.stages if stage.name != "reviews"],
                    "models": sorted(job.counters["models"]), "requests": job.counters["attempts"],
                    "frames_kept": len(extracted.kept) if extracted else 0,
                    "frames_read": written.frames_read if request["format"] == "qa" else
@@ -890,6 +988,8 @@ class Runner:
             finally:
                 if saving:
                     self.saving.release()
+            if added and request.get("auto_reviews"):
+                self._automatic_reviews(job)
             # Said last: a page told the run failed finds it settled.
             job.seconds = time.monotonic() - job.started
             job.state = "done" if added else "failed"

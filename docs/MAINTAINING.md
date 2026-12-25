@@ -26,6 +26,25 @@ own, and the application runs the same functions in this order.
 - Report: `document.build_report` builds `summary.docx` from `summary.md` and
   its frames, with no network (`python -m meetingtool.report build`).
 
+After it, and only when the person asks (or chose so in Settings,
+`company.reviews_mode`), a stretch of the meeting can be looked at again and
+the report corrected (`meetingtool/review/`, WI-3.0.0-6):
+
+- What the report could not know comes in the summary's same answer, as
+  `UNSEEN` lines (`writer.ALERT_RULE`, taken out by `writer.take_alert_lines`,
+  kept by `writer.keep_alerts`); the register's are the answers that relied on
+  the screen and have no image.
+- `search.moments` finds when something is spoken of, with no AI.
+  `stretch.screens` takes the screens that change in those minutes: they are
+  what is sent, never the video, whichever the company. `proposal.ask` sends
+  them and `proposal.check_answer` refuses what is not supported.
+- A proposal changes nothing. `reviews.accept` puts it in the report and
+  `reviews.save_section` what the person wrote, both through `versions.save`,
+  which builds the new version apart and keeps the one before.
+- `jobs.Runner` runs a review as it runs a meeting, one at a time
+  (`_run_review`), and the automatic ones after the meeting is saved
+  (`_automatic_reviews`), where a failure does not fail the meeting.
+
 `python -m meetingtool.projects` keeps projects and meetings
 (`store.add_meeting`). `python -m meetingtool app` starts the application
 (`server.serve`): a server on 127.0.0.1 whose `jobs.Runner` runs the stages
@@ -79,8 +98,8 @@ The providers (`meetingtool/summary/providers.py`):
   anything is spent.
 - The frames and the register are written in Gemini's shape, and
   `providers.KeyChannel` puts them in the provider's
-  (`providers.Provider.from_gemini`; OpenAI's is not written, and the list may
-  not offer it). `providers.summary_ceiling` is the summary's own default on
+  (`providers.Provider.from_gemini`; the list may offer OpenAI's key for the
+  summary and the reviews, and not for the frames nor the register). `providers.summary_ceiling` is the summary's own default on
   the command line.
 - What each provider receives is in the user manual's Privacy section; keep it
   true when a provider or a model is added.
@@ -125,6 +144,13 @@ What reaches the program from outside, and what looks at it first:
   `qa.check_register` (fragments, speakers, minutes, dates and figures against
   the transcript). The transcript and the frame readings are sent as material
   after `writer.MATERIAL`, not as instructions.
+- The review of a stretch: `proposal.check_answer` takes lines of the section
+  by their number, so that nothing else can change, and refuses a figure or a
+  date that was neither said there nor written before nor copied from the
+  screen named, words that were not said, a heading, another frame's name or a
+  table with other columns. What the model says it read on the screen cannot be
+  checked by the program: the person sees that screen before accepting. What
+  the person writes goes through `versions.check_body`.
 - HTTP requests to the application: `server.refusal` runs before any route (a
   loopback peer, the server's own Host and Origin, `Sec-Fetch-Site`, the
   session cookie, the `X-MeetingTool` header, a JSON body);
@@ -150,7 +176,11 @@ user's home). Under it:
   application names its results folder in `folder`.
 - `<data>/<project>/results/<run>/`: what a finished run keeps (frames,
   transcript, readings, `summary.md`, `summary.docx`, `run.json`; not the
-  recording).
+  recording). The current report is always `summary.md` and `summary.docx`;
+  `versions/` holds the earlier ones (`vN.md`, `vN.docx`) and `versions.json`
+  what each was, with the digest of its Word to notice one changed outside;
+  `review-alerts.json` what the report could not know, and `reviews/` each
+  stretch looked at, with its screen and what it cost.
 - `<data>/<project>/processing/<run>/`: a run being worked on, or one that
   failed after paying. It holds `kept.json` (`jobs.KEPT_RECORD`: what was
   asked and what was paid), `paid-answers/` (`gemini.KEPT_DIR`) and, for the

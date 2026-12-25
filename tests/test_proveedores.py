@@ -243,10 +243,10 @@ class ModelListTest(Workspace):
 
     def test_the_list_its_default_and_what_was_tested(self):
         self.assertEqual(list(providers.MODELS), ["gpt-6.1-sol", "gpt-6.2-sol", "claude-opus-5-6", "claude-sonnet-5-6",
-                                                  "gemini-flash-latest"])
+                                                  "gemini-flash-latest", "gpt-6.3-astra"])
         self.assertEqual(providers.DEFAULT_MODEL, "gpt-6.1-sol")
         self.assertEqual([m.id for m in providers.MODELS.values() if not m.tested],
-                         ["gpt-6.2-sol", "claude-opus-5-6", "claude-sonnet-5-6"])
+                         ["gpt-6.2-sol", "claude-opus-5-6", "claude-sonnet-5-6", "gpt-6.3-astra"])
         self.assertEqual({m.provider.key_name for m in providers.MODELS.values()},
                          {"VisualMeetingTool/openai", "VisualMeetingTool/anthropic", "VisualMeetingTool/gemini"})
 

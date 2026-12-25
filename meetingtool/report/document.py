@@ -752,6 +752,20 @@ def _body_images(document):
     return digests
 
 
+def embedded_frames(path, text):
+    """{name: JPEG bytes} of the frames `text`, the summary a report was made
+    from, names, taken from that report: its last images, in the order they are
+    first named. {} if the report cannot be read or does not have them all."""
+    names = list(dict.fromkeys(match.group(1) for match in FRAME_REF.finditer(text)))
+    try:
+        document = docx.Document(str(path))
+        blobs = [document.part.related_parts[blip.get(qn("r:embed"))].blob
+                 for blip in document.element.body.iter(qn("a:blip")) if blip.get(qn("r:embed"))]
+    except Exception:  # noqa: BLE001 - the person's file, maybe changed in Word: whatever is wrong with it
+        return {}
+    return dict(zip(names, blobs[-len(names):])) if names and len(blobs) >= len(names) else {}
+
+
 def check_active_content(path):
     """ReportError unless the package at path is free of what a template is
     refused for (macros, content loaded or run from outside, a field that is

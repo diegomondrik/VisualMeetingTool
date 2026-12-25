@@ -177,7 +177,8 @@ def delete_images(data_dir, project_id, meeting_ids):
         folders[meeting_id] = folder
     left = 0
     for meeting_id, folder in folders.items():
-        failed, images = 0, library.images(folder)
+        # What a review of a stretch shows is an image of the video too (meetingtool.review.proposal).
+        failed, images = 0, [*library.images(folder), *(folder / "reviews").glob("*.jpg")]
         if images:  # said first: a record that cannot be written leaves every image, and while any is left it is shown
             store.change_meeting(data_dir, project_id, meeting_id, images_deleted_utc=store._now_utc())
         for image in images:

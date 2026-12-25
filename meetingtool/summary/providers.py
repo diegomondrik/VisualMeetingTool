@@ -79,10 +79,17 @@ class Provider:
 
     def from_gemini(self, model, payload):
         """A request in Gemini's shape (text, and images among it) as this
-        provider takes it: Google's as it is, or Anthropic's (the list of models
-        is not let offer OpenAI's keys for it: models.check)."""
+        provider takes it."""
         if self.name == "gemini":
             return payload
+        if self.name == "openai":
+            content = [{"type": "input_text", "text": part["text"]} if "text" in part else
+                       {"type": "input_image", "detail": "high", "image_url":
+                        f"data:{part['inline_data']['mime_type']};base64,{part['inline_data']['data']}"}
+                       for part in payload["contents"][0]["parts"]]
+            return {"model": model, "input": [{"role": "user", "content": content}],
+                    "max_output_tokens": payload["generationConfig"]["maxOutputTokens"],
+                    "reasoning": {"effort": "medium"}, "store": False}
         content = []
         for part in payload["contents"][0]["parts"]:
             if "text" in part:
