@@ -52,9 +52,11 @@ RULES = """Rules:
 
 SHAPE = """Answer only with JSON of this shape:
 {"findings": [{"kind": "rule", "text": "", "quote": "", "minute": "0:12:40", "reply": "", "reply_minute": "",
-"frame": "", "contradicts": [{"known": "K1", "question": "", "here": "", "there": ""}]}]}
+"frame": "", "line": "R4", "contradicts": [{"known": "K1", "question": "", "here": "", "there": ""}]}]}
 - "minute", "reply_minute": when each was said, as the transcript writes it; "" if there is no reply.
 - "frame": the name between square brackets of the image of the report that shows it ("frame_..."); "" if none does.
+- "line": the number, between square brackets in the report, of the line of the report that says the same as "text", also
+  if it says it with other words; "" if none does.
 - "contradicts": empty, or one entry for each finding of the project it contradicts. "question": what has to be
   decided, as a question that names neither datum. "here": the datum of your "text", and "there" the datum of the
   other finding's text, a few words each, copied exactly from each text."""
@@ -181,7 +183,7 @@ def build_payload(meeting, report, turns, known, language):
     lines = [ROLE, "", RULES.format(most=MOST, language=writer.LANGUAGE_NAMES[language]), "", SHAPE, "", qa.MATERIAL, "",
              f"MEETING: {meeting['title']}, {meeting['date']}", "", "FINDINGS THE PROJECT ALREADY HAS:"]
     lines += [f"{key} ({one['kind']}): {one['text']}" for key, one in known] or ["(none)"]
-    lines += ["", "REPORT OF THE MEETING:", report, "", "TRANSCRIPT ([time] speaker: text):"]
+    lines += ["", "REPORT OF THE MEETING:", records.numbered(report), "", "TRANSCRIPT ([time] speaker: text):"]
     lines += [f"[{qa.minute(int(start))}] {speaker + ': ' if speaker else ''}{text}" for start, speaker, text in turns]
     return {"contents": [{"role": "user", "parts": [{"text": "\n".join(lines)}]}],
             "generationConfig": {"temperature": 0.1, "maxOutputTokens": MAX_OUTPUT_TOKENS,
@@ -212,11 +214,11 @@ def _invented(text, source, known):
 
 def _finding(item, said, source, known, report):
     """One item of the answer as it is kept, or why it is not: a texts.Message."""
-    found = _fields(item, "kind", "text", "quote", "minute", "reply", "reply_minute", "frame") \
+    found = _fields(item, "kind", "text", "quote", "minute", "reply", "reply_minute", "frame", "line") \
         if isinstance(item, dict) else None
     if found is None or found[0] not in records.KINDS or not re.search(r"\w", found[1]):
         return texts.Message("memory.answer.shape")
-    kind, text, quote, minute, reply, reply_minute, frame = found
+    kind, text, quote, minute, reply, reply_minute, frame, line = found
     if len(text) > records.TEXT_CHARS or writer.FRAME_LIKE.search(text):
         return texts.Message("memory.answer.shape")
     near = qa.parse_clock(minute) or 0
@@ -235,7 +237,7 @@ def _finding(item, said, source, known, report):
             "frame": frame if f"[{frame}]" in report and writer.FRAME_REF.fullmatch(f"[{frame}]") else "",
             # worked out here, for the person: what the finding says and the words quoted do not
             "unquoted": proposal._unsupported(text, _source(quote, reply if replied is not None else ""))[:10],
-            "line": records.line_of(report, text)}
+            "line": records.line_of(report, text, line)}
 
 
 def _conflict(entry, finding, known):

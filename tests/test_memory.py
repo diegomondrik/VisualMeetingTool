@@ -303,6 +303,32 @@ class RecordsTest(Kept):
             self.assertEqual(records.class_of(record), wanted)
 
 
+class LineTest(unittest.TestCase):
+    """Which line of the report a finding comes from."""
+
+    def line(self, text, named=""):
+        return records.line_of(REPORT, text, named)
+
+    def test_the_line_named_is_taken_though_it_says_it_with_other_words(self):
+        text = "Finanzas da el visto bueno desde quince mil dólares."
+        self.assertEqual(self.line(text), "")
+        self.assertIn("15 000", self.line(text, "R1"))
+        self.assertIn("15 000", check(RULE | {"text": "Finanzas aprueba desde quince mil dólares.", "line": "R1"})
+                      .findings[0]["line"])
+
+    def test_one_that_has_nothing_of_it_or_does_not_exist_is_not(self):
+        text = "Finanzas da el visto bueno desde quince mil dólares."
+        for named in ("R2", "R3", "R9", "R0", "R", "1", "R" + "9" * 5000):
+            self.assertEqual(self.line(text, named), "", named[:9])
+
+    def test_the_numbers_sent_are_the_ones_read_back(self):
+        report = "## Uno\n\n- Primera cosa.\n\n---\n\n| Dato | Valor |\n|---|---|\n| Plazo | cinco |\n\nOtra cosa."
+        sent = dict(re.findall(r"^\[(R\d+)\] (.+)$", records.numbered(report), re.M))
+        self.assertGreater(len(sent), 2)
+        for number, line in sent.items():
+            self.assertEqual(records.line_of(report, line, number), records.line_of(line, line), line)
+
+
 class ReportChangedTest(Kept):
     def setUp(self):
         super().setUp()

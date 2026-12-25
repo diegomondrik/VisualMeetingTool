@@ -381,10 +381,28 @@ def _lines(report):
     return [(same(line), line) for line in bare if same(line)]
 
 
-def line_of(report, text):
+def numbered(report):
+    """The report with a number, "[R3]", before each line line_of can name."""
+    lines, number = [], 0
+    for line in report.splitlines():
+        if _lines(line):
+            number += 1
+            line = f"[R{number}] {line}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def line_of(report, text, named=""):
     """The line of the report that says what a finding says, as it is
-    compared (same()), or "" if none says enough of it."""
+    compared (same()), or "" if none does: the one `named` ("R3", as
+    numbered() writes it) if it has any word of the finding, since a report
+    may say it with other words, or the one that says most of it."""
     asked = search.words(text)
+    number = re.fullmatch(r"\[?R([1-9][0-9]{0,4})\]?", named)
+    if number and int(number.group(1)) <= len(_lines(report)):
+        plain, line = _lines(report)[int(number.group(1)) - 1]
+        if asked & search.words(line):
+            return plain
     best, score = "", 0.0
     for plain, line in _lines(report):
         found = len(asked & search.words(line)) / len(asked) if asked else 0
