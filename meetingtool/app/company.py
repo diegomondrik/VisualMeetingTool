@@ -380,6 +380,22 @@ def set_reviews_mode(data_dir, value):
     _change(data_dir, lambda settings: settings.update(reviews=value))
 
 
+PERSON_LIMIT = 60
+
+
+def person(data_dir):
+    """The name of who uses the application, for what they confirm or correct (WI-3.0.0-7); "" if they gave none."""
+    name = _read(data_dir).get("person_name")
+    return name if isinstance(name, str) else ""
+
+
+def set_person(data_dir, name):
+    if (not isinstance(name, str) or len(" ".join(name.split())) > PERSON_LIMIT
+            or any(unicodedata.category(char) in ("Cc", "Cf", "Co", "Cs") for char in " ".join(name.split()))):
+        raise SettingsError("app.person.bad_name", limit=PERSON_LIMIT)
+    _change(data_dir, lambda settings: settings.update(person_name=" ".join(name.split())))
+
+
 def logo_path(data_dir):
     for name in LOGO_NAMES.values():
         path = Path(data_dir) / name

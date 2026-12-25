@@ -86,7 +86,10 @@ function apiForms() {
       if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) return;
       say(form, text("js.wait"));
       try {
-        const answer = await send(form.dataset.api, fields(form));
+        const data = fields(form);
+        // A form with several buttons says which one was pressed.
+        if (event.submitter && event.submitter.name) data[event.submitter.name] = event.submitter.value;
+        const answer = await send(form.dataset.api, data);
         if (form.dataset.then === "project") window.location.href = "/p/" + encodeURIComponent(answer.id);
         else if (form.dataset.then === "job") window.location.href = "/job/" + encodeURIComponent(answer.job);
         else if (form.dataset.go) window.location.href = form.dataset.go;
@@ -169,6 +172,13 @@ function meetingChoices(form) {
   };
   form.addEventListener("change", draw);
   draw();
+  // The class follows the type of meeting until the person chooses it.
+  let chosen = false;
+  form.addEventListener("change", (event) => {
+    if (event.target.name === "meeting_class") chosen = true;
+    if (event.target.name !== "meeting_type" || chosen) return;
+    form.elements.meeting_class.value = event.target.selectedOptions[0].dataset.class || "consulting";
+  });
   const place = document.getElementById("video-path");
   const clear = document.getElementById("clear-video");
   const choose = (video, path) => {
@@ -342,7 +352,8 @@ function drawJob(place, job) {
     seconds: Math.round(job.seconds) }) +
     (job.before_usd ? " " + text("js.spent_before", { before: money(job.before_usd) }) : "");
   place.appendChild(spent);
-  if (job.kind === "review" && job.state !== "running" && job.state !== "paused") {
+  if (job.note) place.appendChild(element("p", job.note, "notice"));
+  if (job.kind !== "meeting" && job.state !== "running" && job.state !== "paused") {
     reviewEnd(place, job);
   } else if (job.state === "done") {
     const done = document.createElement("p");
@@ -374,11 +385,12 @@ function drawJob(place, job) {
   }
 }
 
-// A stretch that was looked at: what was found has its own page; a failure leaves the report as it was.
+// What was asked of a saved meeting (a stretch, its findings): what was found has its own page; a failure leaves the
+// report as it was.
 function reviewEnd(place, job) {
   const meeting = "/p/" + encodeURIComponent(job.project) + "/m/" + encodeURIComponent(job.meeting);
   if (job.state === "done") {
-    window.location.replace(meeting + "/review/" + encodeURIComponent(job.review));
+    window.location.replace(meeting + (job.kind === "findings" ? "/findings" : "/review/" + encodeURIComponent(job.review)));
     return;
   }
   place.appendChild(element("p", text("js.review.failed_at", { stage: job.failed_stage, error: job.error }), "bad"));

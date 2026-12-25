@@ -652,6 +652,14 @@ def _list_item(document, marker, text, depth):
     return paragraph
 
 
+def _origin_line(document, text, depth):
+    """A small line under an item, with no mark of its own."""
+    paragraph = document.add_paragraph()
+    paragraph.paragraph_format.left_indent = INDENT * depth
+    run = paragraph.add_run(text)
+    run.font.size, run.font.color.rgb = Pt(9), RGBColor(0x5D, 0x66, 0x77)
+
+
 def _borders(table):
     properties = table._tbl.tblPr
     borders = OxmlElement("w:tblBorders")
@@ -821,10 +829,13 @@ def check_report(path, headings, cover_images, frames, *, start=0, contents=()):
 
 
 def build_report(frames_dir, *, title=None, date=None, project_name=None, data_dir=None, neutral=False,
-                 template=None, client=None, meeting_type=None):
+                 template=None, client=None, meeting_type=None, language=None, origins=False):
     """Write OUTPUT_NAME next to the summary in frames_dir and return what was
     built. `template` overrides the installation's; `neutral` uses none. The
-    title, date, project, client and type fill the template's fields."""
+    title, date, project, client and type fill the template's fields. `language`
+    is the text's, when it is not a summary (meetingtool.memory.requirements),
+    and `origins` writes the items under another one as small lines saying
+    where it comes from."""
     started = time.monotonic()
     frames_dir = Path(frames_dir)
     work_tree = store.enclosing_git_work_tree(frames_dir)
@@ -844,7 +855,7 @@ def build_report(frames_dir, *, title=None, date=None, project_name=None, data_d
     if unread:
         raise ReportError("report.unread_headings", lines=unread, path=str(summary.resolve()))
     frames = cited_frames(text, frames_dir)
-    language = summary_language(text)
+    language = language or summary_language(text)
     labels = LABELS[language]
 
     template = None if neutral else (Path(template) if template else stored_template(data_dir))
@@ -905,6 +916,8 @@ def build_report(frames_dir, *, title=None, date=None, project_name=None, data_d
             placed.append((payload[0], shown, _heading(document, shown, payload[0])))
         elif kind == "table":
             _table(document, payload, mention)
+        elif kind == "bullet" and origins and payload[0]:
+            _origin_line(document, payload[1], payload[0])
         elif kind == "bullet":
             _list_item(document, "•", mention(payload[1]), payload[0])
         elif kind == "numbered":

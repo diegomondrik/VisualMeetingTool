@@ -290,21 +290,25 @@ def _kept_block(view, project, kept):
             f"<th></th></tr>{rows}</table></section>")
 
 
-def project_page(view, project, meetings, knowledge, kept=()):
-    pid = quote(project["id"])
+def project_page(view, project, meetings, knowledge, kept=(), *, tabs="", classes=None, findings=None, images=None):
+    """A project's meetings and what it has besides. `tabs` are its parts
+    (memory_pages.tabs); `classes`, `findings` and `images` say, by meeting,
+    its class, its findings and what deleting its images takes from them."""
+    pid, classes, findings = quote(project["id"]), classes or {}, findings or {}
     rows = "".join(
-        f'<tr><td>{e(m["record"]["date"])}</td><td><a href="/p/{pid}/m/{quote(m["record"]["id"])}">'
-        f'{e(m["record"]["title"])}</a></td><td>{e(view.name(TYPE_KEYS, m["record"].get("meeting_type")))}</td>'
-        f'{_result_cells(view, m["result"])}</tr>' for m in meetings) \
-        or f'<tr><td colspan="5" class="empty">{view.t("app.project.no_meetings")}</td></tr>'
+        f'<tr><td>{e(view.day(m["record"]["date"]))}</td><td><a href="/p/{pid}/m/{quote(m["record"]["id"])}">'
+        f'{e(m["record"]["title"])}</a></td><td>{classes.get(m["record"]["id"], "—")}</td>'
+        f'<td>{findings.get(m["record"]["id"], "—")}</td></tr>' for m in meetings) \
+        or f'<tr><td colspan="4" class="empty">{view.t("app.project.no_meetings")}</td></tr>'
     body = (f"<p class=\"crumbs\"><a href=\"/\">{view.t('app.nav.projects')}</a> ›</p><h1>{e(project['name'])}</h1>"
-            f"<p class=\"hint\">{view.t('app.project.client', client=project.get('client') or '—')}</p>"
+            f"<p class=\"hint\">{view.t('app.project.client', client=project.get('client') or '—')}</p>{tabs}"
             f"<p><a class=\"button\" href=\"/p/{pid}/new\">{view.t('app.project.new_meeting')}</a></p>"
-            f"<h2>{view.t('app.project.meetings')}</h2><table class=\"list\"><tr><th>{view.t('app.col.date')}</th>"
-            f"<th>{view.t('app.col.meeting')}</th><th>{view.t('app.col.type')}</th>"
-            f"<th>{view.t('app.col.format')}</th><th>{view.t('app.col.cost')}</th></tr>{rows}</table>"
+            f"<table class=\"list meetings\"><tr><th>{view.t('app.col.date')}</th>"
+            f"<th>{view.t('app.col.meeting')}</th><th>{view.t('app.col.class')}</th>"
+            f"<th>{view.t('app.col.findings')}</th></tr>{rows}</table>"
+            f"<p class=\"hint\">{view.t('app.findings.what')}</p>"
             f"{_kept_block(view, project, kept)}"
-            f"{_images_block(view, project, meetings)}"
+            f"{_images_block(view, project, meetings, images or {})}"
             f"{_context_block(view, project)}"
             f"<section><h2>{view.t('app.project.knowledge')}</h2>"
             f"<p class=\"hint\">{view.t('app.project.knowledge_hint')}</p>"
@@ -312,7 +316,7 @@ def project_page(view, project, meetings, knowledge, kept=()):
     return layout_page(view, project["name"], body, "projects")
 
 
-def _images_block(view, project, meetings):
+def _images_block(view, project, meetings, used):
     """What the meetings' images take, and which to delete (WI-3.0.0-3)."""
     held = [m for m in meetings if m["result"] and m["result"]["frames_total"]]
     if not held:
@@ -320,7 +324,8 @@ def _images_block(view, project, meetings):
     rows = "".join(
         f'<tr><td><input type="checkbox" name="meetings" value="{e(m["record"]["id"])}" data-list="1" '
         f'data-mb="{m["result"]["images_mb"]}" aria-label="{e(m["record"]["title"])}"></td>'
-        f'<td>{e(m["record"]["date"])}</td><td>{e(m["record"]["title"])}</td><td>{m["result"]["frames_total"]}</td>'
+        f'<td>{e(m["record"]["date"])}</td><td>{e(m["record"]["title"])}{used.get(m["record"]["id"], "")}</td>'
+        f'<td>{m["result"]["frames_total"]}</td>'
         f'<td>{view.t("app.images.mb", mb=m["result"]["images_mb"])}</td></tr>' for m in held)
     total = view.t("app.images.total_one" if len(held) == 1 else "app.images.total", count=len(held),
                    mb=sum(m["result"]["images_mb"] for m in held))
@@ -334,7 +339,7 @@ def _images_block(view, project, meetings):
             f"<p class=\"hint\">{view.t('app.images.space_hint')}</p></form></section>")
 
 
-def _media_block(view, record, result, project_id, video):
+def _media_block(view, record, result, project_id, video, used=""):
     """A meeting's video and images (WI-3.0.0-3): where the video is, and the
     images it kept, to delete."""
     ids = (f'<input type="hidden" name="project" value="{e(project_id)}">'
@@ -368,7 +373,7 @@ def _media_block(view, record, result, project_id, video):
                     f'<input type="hidden" name="meetings" value="{e(record["id"])}" data-list="1">'
                     f"<div class=\"notice\"><p><b>{view.t('app.images.ask', count=count, title=record['title'])}</b></p>"
                     f"<p>{view.t('app.images.ask_frees', mb=mb)}</p><p>{view.t('app.images.ask_stays')}</p>"
-                    f"<p>{view.t('app.images.ask_changes')}</p></div><p class=\"actions\">"
+                    f"<p>{view.t('app.images.ask_changes')}</p>{used}</div><p class=\"actions\">"
                     f"<button type=\"submit\" class=\"danger\">{view.t('app.images.delete')}</button>"
                     f"<button type=\"button\" class=\"secondary\" data-hide=\"delete-images\">{view.t('app.images.cancel')}"
                     "</button><span class=\"message\" role=\"status\"></span></p></form>")
@@ -524,11 +529,13 @@ def loose_crumbs(view):
 
 
 def result_page(view, title, crumbs, record, result, file_base, open_target, project_id="", video=None, review="",
-                edit=""):
+                edit="", findings="", used=""):
     """A meeting's screen: `record` is its project record (None for a loose
     result), `result` what its folder holds (None when it has no folder),
     `video` what media.video says of it, `review` the block of what can be
-    looked at again and `edit` where its report is corrected (review_pages)."""
+    looked at again and `edit` where its report is corrected (review_pages),
+    `findings` the block of its findings and `used` what deleting its images
+    takes from them (memory_pages)."""
     parts = [f"<p class=\"crumbs\">{crumbs}</p><h1>{e(title)}</h1>"]
     if record is not None:
         facts = [record.get("date", ""), view.name(TYPE_KEYS, record.get("meeting_type"), "")]
@@ -546,7 +553,7 @@ def result_page(view, title, crumbs, record, result, file_base, open_target, pro
             + (f"<a class=\"button secondary\" href=\"{e(edit)}\">{view.t('app.edit.title')}</a>" if edit else "") +
             "<span class=\"message\" role=\"status\"></span></p>")
     if record is not None and video is not None:
-        parts += [review, _media_block(view, record, result, project_id, video)]
+        parts += [findings, review, _media_block(view, record, result, project_id, video, used)]
     if result:
         parts.append(_cost_block(view, result.get("run")))
         frame_url = {name: f"{file_base}{name}" for name in result["frames"]}
@@ -576,12 +583,13 @@ def _use_choices(view):
             ("conversation", "", "app.use.conversation", "app.use.conversation_what")))
 
 
-def new_meeting_page(view, project, meeting_types, languages, caps, spent):
-    """`spent` is what the project spent this month, or why it is not known."""
+def new_meeting_page(view, project, meeting_types, languages, caps, spent, memory="", classes=None):
+    """`memory` is the block of the project's memory (memory_pages) and
+    `classes` the class each type of meeting has; `spent` is what the project spent this month, or why it is not known."""
     so_far = (f"<p class=\"bad\">{e(spent)}</p>" if isinstance(spent, str) else
               f"<p>{view.markup('app.new.spent_html', spent=view.money(spent), limit=view.money(caps['project']))}</p>")
     pid = e(project["id"])
-    types = "".join(f'<option value="{e(t)}">{e(view.name(TYPE_KEYS, t, t))}</option>' for t in meeting_types)
+    types = "".join(f'<option value="{e(t)}" data-class="{e((classes or {}).get(t, ""))}">{e(view.name(TYPE_KEYS, t, t))}</option>' for t in meeting_types)
     langs = "".join(f'<option value="{e(code)}">{e(view.name(LANGUAGE_KEYS, code, code))}</option>'
                     for code in languages)
     body = (f"<p class=\"crumbs\">{project_crumbs(view, project)}</p><h1>{view.t('app.new.title')}</h1>"
@@ -613,7 +621,7 @@ def new_meeting_page(view, project, meeting_types, languages, caps, spent):
             f"<label>{view.t('app.new.notes')} <small>{view.t('app.new.notes_hint')}</small>"
             "<input name=\"notes\" type=\"file\" accept=\".docx,.txt\"></label>"
             f"<label>{view.t('app.new.notes_by')} <input name=\"notes_by\" maxlength=\"{NOTES_BY_LIMIT}\">"
-            "</label></fieldset>"
+            f"</label></fieldset>{memory}"
             f"<label>{view.t('app.new.ceiling')} <input name=\"max_cost\" type=\"number\" min=\"0.01\" "
             f"max=\"{spending.CAP_TOP['meeting']:.0f}\" step=\"0.01\" value=\"{caps['meeting']:.2f}\" required> "
             f"<small>{view.t('app.new.ceiling_hint')}</small></label>{so_far}"
@@ -850,9 +858,10 @@ def _key_block(view, provider, length):
 
 
 def settings_page(view, key_lengths, company, template_info=None, template_problem="", shown=None,
-                  payment=None, caps=None, month=None, caps_problem=None, reviews=("ask", 3, "")):
+                  payment=None, caps=None, month=None, caps_problem=None, reviews=("ask", 3, ""), person=""):
     """`key_lengths` is each provider's saved key length (0 for none), by
-    provider name; a number alone is Gemini's (as before amendment 1)."""
+    provider name; a number alone is Gemini's (as before amendment 1).
+    `person` is the block of the person's name (memory_pages)."""
     if not isinstance(key_lengths, dict):
         key_lengths = {"gemini": key_lengths}
     template = _template_block(view, template_info, template_problem)
@@ -875,7 +884,7 @@ def settings_page(view, key_lengths, company, template_info=None, template_probl
         f"{spare}</details>" if spare else "")
     body = (f"<h1>{view.t('app.settings.title')}</h1>"
             + f"<p class=\"hint\">{view.t('app.version', version=__version__)}</p>"
-            + _language_block(view) + _company_block(view, company)
+            + _language_block(view) + person + _company_block(view, company)
             + _payment_block(view, way) + (_chatgpt_block(view, payment) if subscription else "")
             + _models_block(view, chosen, way, (shown or {}).get("lost")) + _found_block(view, (shown or {}).get("found"), way)
             + _reviews_block(view, reviews[0], (caps or spending.CAPS)["reviews"], *reviews[1:])

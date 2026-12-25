@@ -14,6 +14,7 @@ from pathlib import Path
 from meetingtool import models, spending
 from meetingtool.app import company, library, media
 from meetingtool.frames import transcript as transcript_module
+from meetingtool.memory import MemoryFailure, records
 from meetingtool.projects import store
 from meetingtool.review import ReviewError, proposal, search, stretch, versions
 from meetingtool.summary import providers, qa, writer
@@ -208,8 +209,9 @@ def _save(meeting, text, kind, base, image=None, **about):
     return versions.save(meeting.folder, text, kind, base=base, build=_builder(meeting), image=image, **about)
 
 
-def _remember(meeting):
-    """Bring what the project knows of the meeting up to date with its report. It can be done again."""
+def _remember(meeting, before):
+    """Bring what the project knows of the meeting up to date with its
+    report, which said `before`. It can be done again."""
     text = meeting.text
     language, fields = language_of(text), {}
     if (meeting.folder / qa.REGISTER_NAME).is_file():
@@ -229,6 +231,8 @@ def _remember(meeting):
     with store.data_lock(meeting.data_dir):
         store.change_meeting(meeting.data_dir, project_id, meeting.record["id"], **fields)
         store.rebuild_knowledge(meeting.data_dir, project_id)
+        with contextlib.suppress(MemoryFailure):  # a memory that cannot be read does not stop correcting the report
+            records.report_changed(meeting.data_dir, project_id, meeting.record["id"], before, text)
 
 
 def save_section(data_dir, data):
@@ -244,7 +248,7 @@ def save_section(data_dir, data):
         body = versions.check_body(data.get("body"), sections[at], known)
         if body != sections[at].body:
             rows = _save(meeting, versions.with_body(text, sections[at], body), "edit", base)
-        _remember(meeting)
+        _remember(meeting, text)
         return len(rows)
 
 
@@ -274,11 +278,12 @@ def accept(data_dir, data):
             second = review.get("screen_second")
             second = second if type(second) is int and second >= 0 else review["second"]
             image = (proposal.frame_name(meeting.folder, second), shown.read_bytes())
+        before = meeting.text
         if number is None:
-            text = proposal.apply(meeting.text, review, image[0] if image else "")
+            text = proposal.apply(before, review, image[0] if image else "")
             number = len(_save(meeting, text, "review", len(versions.listed(meeting.folder)), image,
                                **{"from": review["from"], "to": review["to"], "review": review["id"]}))
-        _remember(meeting)
+        _remember(meeting, before)
         proposal.write(meeting.folder, review | {"state": "accepted", "version": number})
         return number
 

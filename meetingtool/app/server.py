@@ -37,13 +37,20 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from meetingtool import models, spending, texts
-from meetingtool.app import company, jobs, library, media, pages, review_pages, reviews
+from meetingtool.app import company, jobs, library, media, memory, memory_pages, pages, review_pages, reviews
 from meetingtool.channels import chatgpt
+from meetingtool.memory import records, requirements
 from meetingtool.projects import store
 from meetingtool.reading import gemini
 from meetingtool.review import ReviewError, proposal, versions
 from meetingtool.summary import providers
 
+
+# What changes a project's memory: every one is written whole or not at all, and answers the same.
+MEMORY_CHANGES = {"/api/findings/review": memory.review, "/api/finding": memory.change, "/api/finding/add": memory.add,
+                  "/api/finding/report": memory.after_report, "/api/conflict": memory.settle,
+                  "/api/conflict/reopen": memory.reopen, "/api/meeting/class": memory.set_class,
+                  "/api/requirements": memory.create_document}
 
 # Characters Windows does not allow in a file name, and the names it reserves.
 # Also DEL and the marks that reverse the direction of the text, which could disguise the extension.
@@ -314,7 +321,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                   company.caps(data_dir), self._month(view),
                                                   company.caps_problem(data_dir),
                                                   (company.reviews_mode(data_dir), reviews.MOST_AUTOMATIC,
-                                                   reviews.way_to_pay(data_dir)["company"])))
+                                                   reviews.way_to_pay(data_dir)["company"]),
+                                                  memory_pages.person_block(view, company.person(data_dir),
+                                                                            company.PERSON_LIMIT)))
         if path == "/" + EXAMPLE_NAME:
             name = view.say("app.template.example_file")
             return self._send(200, app.example_template(), DOCX_TYPE,
@@ -334,12 +343,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             project_id = parts[1]
             project = library.project(data_dir, project_id)
             if len(parts) == 2:
-                return self._html(pages.project_page(view, project, library.meetings(data_dir, project_id),
-                                                     library.knowledge(data_dir, project_id),
-                                                     jobs.kept_runs(data_dir, project_id)))
+                listed = library.meetings(data_dir, project_id)
+                return self._html(pages.project_page(view, project, listed, library.knowledge(data_dir, project_id),
+                                                     jobs.kept_runs(data_dir, project_id),
+                                                     **self._project_memory(view, project, listed)))
+            if len(parts) == 3 and parts[2] in ("findings", "conflicts", "document"):
+                return self._get_memory(view, project, parts[2], self._query(address))
             if parts[2:] == ["new"]:
                 return self._html(pages.new_meeting_page(view, project, pages.meeting_types(), pages.languages(),
-                                                         company.caps(data_dir), self._spent(view, project_id)))
+                                                         company.caps(data_dir), self._spent(view, project_id),
+                                                         memory_pages.new_meeting_block(view),
+                                                         {kind: records.class_of({"meeting_type": kind})
+                                                          for kind in pages.meeting_types()}))
             if parts[2] == "m" and len(parts) == 4:
                 entry = library.meeting(data_dir, project_id, parts[3])
                 record = entry["record"]
@@ -350,7 +365,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                     **self._review(view, project_id, record["id"])))
             if parts[2] == "m" and len(parts) >= 5 and parts[4] in ("review", "edit", "at"):
                 return self._get_review(view, reviews.open_meeting(data_dir, project_id, parts[3]), parts[4:],
-                                        {name: values[0] for name, values in parse_qs(address.query).items()})
+                                        self._query(address))
+            if parts[2] == "m" and len(parts) == 5 and parts[4] in ("findings", "said"):
+                meeting = reviews.open_meeting(data_dir, project_id, parts[3])
+                if parts[4] == "said":
+                    turns, at, second = memory.said_around(meeting, self._query(address).get("second"))
+                    return self._html(memory_pages.said_page(
+                        view, meeting, turns, at, second, media.video(meeting.record)["state"] in ("there", "changed")))
+                held, pays = memory.read(data_dir, project_id), memory.way_to_pay(data_dir)
+                asked = not held.searched(meeting.record["id"]) and not held.pending(meeting.record["id"])
+                return self._html(memory_pages.meeting_page(
+                    view, meeting, held, pays, memory.most_cost(pays, meeting, held) if asked else 0.0))
             if parts[2] == "m" and len(parts) == 6 and parts[4] == "f":
                 name = report_name(library.meeting_record(data_dir, project_id, parts[3])["title"]) \
                     if parts[5] == library.REPORT_NAME else None
@@ -366,6 +391,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self._file(library.loose_file(data_dir, parts[1], parts[3]), name)
         raise library.NotFound(path)
 
+    @staticmethod
+    def _query(address):
+        return {name: values[0] for name, values in parse_qs(address.query).items()}
+
+    def _project_memory(self, view, project, listed):
+        """What a project's own screen says of its memory; one that cannot
+        be read is said, and the meetings are shown all the same."""
+        held, problem = memory.readable(self.app.data_dir, project["id"])
+        said = f"<p class=\"bad\">{pages.e(problem.text(view.language))}</p>" if problem else ""
+        names = {one["record"]["id"]: one for one in listed}
+        return {"tabs": memory_pages.tabs(view, project, len(listed), held, "meetings") + said,
+                "classes": {name: view.t(memory_pages.CLASS_KEYS[records.class_of(one["record"])]) for name, one in names.items()},
+                "findings": {name: memory_pages.meeting_cell(view, project, one["record"], bool(one["result"]), held)
+                             for name, one in names.items()},
+                "images": {name: memory_pages.images_hint(view, memory.using_images(held, name)) for name in names}
+                if held is not None else {}}
+
+    def _get_memory(self, view, project, what, query):
+        """The parts of a project that are its memory: /findings, /conflicts and /document."""
+        data_dir, project_id = self.app.data_dir, project["id"]
+        held, listed = memory.read(data_dir, project_id), store.list_meetings(data_dir, project_id)
+        if what == "conflicts":
+            return self._html(memory_pages.conflicts_page(view, project, listed, held))
+        if what == "document":
+            return self._html(memory_pages.document_page(view, project, listed, held, requirements.contents(held, listed)))
+        folders = {record["id"]: library.meeting_folder(data_dir, project_id, record) for record in listed}
+        frames = {}
+        for one in held.findings:
+            folder = folders.get(one["source"].get("meeting"))
+            frames[one["id"]] = bool(one.get("frame") and folder and library.FRAME_NAME.fullmatch(one["frame"])
+                                     and (folder / one["frame"]).is_file())
+        return self._html(memory_pages.findings_page(view, project, listed, held, query, frames))
+
     def _review(self, view, project_id, meeting_id):
         """What a meeting's screen says of its reviews and versions; a
         meeting without a report of its own says nothing."""
@@ -376,7 +434,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return {}
         except ReviewError as error:
             return {"review": f"<section class=\"card\"><p class=\"bad\">{pages.e(error.message.text(view.language))}</p></section>"}
-        return {"review": review_pages.meeting_block(view, meeting, shown), "edit": review_pages.address(meeting, "edit")}
+        found = {"review": review_pages.meeting_block(view, meeting, shown), "edit": review_pages.address(meeting, "edit")}
+        held, problem = memory.readable(self.app.data_dir, project_id)
+        if held is None:
+            return found | {"findings": f"<section class=\"card\"><p class=\"bad\">{pages.e(problem.text(view.language))}</p></section>"}
+        return found | {"findings": memory_pages.changed_block(view, meeting.project, held, meeting_id)
+                        + memory_pages.meeting_block(view, meeting, held),
+                        "used": memory_pages.images_hint(view, memory.using_images(held, meeting_id))}
 
     def _get_review(self, view, meeting, parts, query):
         """The screens under a meeting's: /review, /review/<id>[/image], /edit and /at."""
@@ -386,8 +450,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             sections, rows = versions.sections(meeting.text), versions.listed(meeting.folder)
             chosen = query.get("section", "")
             editing = int(chosen) if chosen.isascii() and chosen.isdigit() and len(chosen) < 6 else None
-            return self._html(review_pages.edit_page(view, meeting, sections, rows, versions.changed_outside(meeting.folder, rows),
-                                                     editing if editing is not None and editing < len(sections) else None))
+            held, _ = memory.readable(self.app.data_dir, meeting.project["id"])
+            return self._html(review_pages.edit_page(
+                view, meeting, sections, rows, versions.changed_outside(meeting.folder, rows),
+                editing if editing is not None and editing < len(sections) else None,
+                memory_pages.changed_block(view, meeting.project, held, meeting.record["id"]) if held is not None else ""))
         if parts == ["review"]:
             if not query.get("alert") and not query.get("from"):
                 question = " ".join(query.get("ask", "").split())[:proposal.QUESTION_CHARS]
@@ -506,6 +573,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json({"discarded": True})
         if path == "/api/report/section":
             return self._json({"version": reviews.save_section(data_dir, data)})
+        if path in MEMORY_CHANGES:
+            MEMORY_CHANGES[path](data_dir, data)
+            return self._json({"saved": True})
+        if path == "/api/findings/search":
+            return self._json({"job": app.runner.start(memory.check_request(data, data_dir)).id})
+        if path == "/api/person":
+            company.set_person(data_dir, data.get("name"))
+            return self._json({"saved": True})
         if path == "/api/chatgpt/check":
             return self._json({"state": app.runner.codex.status(fresh=True).state})
         if path == "/api/chatgpt/training":
@@ -564,6 +639,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not isinstance(target, str):
                 raise library.NotFound(path)
             parts = target.split("/")
+            if len(parts) == 3 and parts[1] == "document":  # the project's requirements
+                library.project(data_dir, parts[0])
+                word = requirements.word(data_dir, parts[0], parts[2])
+                if word is None:
+                    raise library.NotFound(target)
+                app.opener(word)
+                return self._json({"opened": True})
             if len(parts) == 3:  # a version of a meeting's report
                 meeting = reviews.open_meeting(data_dir, parts[0], parts[1])
                 word = versions.word_of(meeting.folder, int(parts[2])) if re.fullmatch(r"[0-9]{1,4}", parts[2]) else None

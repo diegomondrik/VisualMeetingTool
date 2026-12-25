@@ -190,9 +190,8 @@ class ScreensTest(Running):
         text = self.page(f"/p/{self.project}")
         first, second = text.index("Relevamiento inicial"), text.index("Sesión de dudas")
         self.assertLess(first, second)
-        self.assertIn("Relevamiento", text)
-        self.assertIn("Preventa", text)
-        self.assertIn("US$0,12", text)
+        self.assertIn("<td>Consultoría</td>", text)
+        self.assertIn("<td>Comercial</td>", text)
         self.assertIn(f'href="/p/{self.project}/new"', text)
         knowledge = text[text.index("Lo que el proyecto ya sabe"):]
         self.assertIn("El primer relevamiento.", knowledge)
@@ -824,7 +823,8 @@ class ProcessTest(Processing):
         text = self.page(f"/p/{self.project}/m/{job['meeting']}")
         self.assertIn("Resumen ejecutivo", text)
         self.assertIn("Lo que costó", text)
-        self.assertIn("Relevamiento", self.page(f"/p/{self.project}"))
+        self.assertIn("Relevamiento", text)
+        self.assertIn("Sesión de dudas", self.page(f"/p/{self.project}"))
 
     def test_the_summary_request_is_the_one_the_command_sends(self):
         twin = self.tmp / "twin-data"

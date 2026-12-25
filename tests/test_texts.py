@@ -184,6 +184,7 @@ OUTSIDE_RAISES = {
     ("meetingtool/summary/qa.py", "ValueError"): "caught on the next line and said as meeting.bad_date",
     ("meetingtool/report/__main__.py", "argparse.ArgumentTypeError"): "the terminal's argument parser says it",
     ("meetingtool/app/media.py", "library.NotFound"): "never said: the server answers app.not_found (WI-3.0.0-3)",
+    ("meetingtool/app/memory.py", "library.NotFound"): "never said: the server answers app.not_found (WI-3.0.0-7)",
     ("meetingtool/app/reviews.py", "library.NotFound"): "never said: the server answers app.not_found (WI-3.0.0-6)",
     ("meetingtool/app/library.py", "NotFound"): "never said: the server answers app.not_found",
     ("meetingtool/app/server.py", "library.NotFound"): "never said: the server answers app.not_found",
@@ -211,6 +212,7 @@ SCRIPT_TECHNICAL = {
     "choose-video", "clear-video", "video-path", "/api/video/choose", "screen",  # WI-3.0.0-3: the video and the images
     "<", " min ", "meeting", "month", "list caps", "card", "cap", "allow",  # WI-3.0.0-4: the caps
     "/api/kept/discard",  # WI20: what a failed run kept
+    "meeting_class", "meeting_type", "consulting", "findings", "/findings",  # WI-3.0.0-7: the project's memory
 }
 
 

@@ -260,6 +260,13 @@ change with the screen and the words it comes from. Nothing changes until it is
 accepted. The report can also be corrected there, part by part, with no AI;
 each change makes a new version of the Word and keeps the ones before.
 
+A project also remembers findings: the rules, requirements, facts and open
+questions of its meetings, each with the words said, who said them and when.
+The AI proposes them at the end of a meeting, or for an earlier one when asked;
+a person confirms, corrects or discards each one, and decides when two meetings
+say different things. From them the program makes a requirements document in
+Word, with no AI.
+
 The company's name and logo appear at the top of every screen and in the
 tab's name. The logo is a PNG or JPG of up to 1 MB; it is checked to be a real
 image and kept written again, and an SVG is refused, since it could carry a

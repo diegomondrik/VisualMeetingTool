@@ -45,6 +45,28 @@ the report corrected (`meetingtool/review/`, WI-3.0.0-6):
   (`_run_review`), and the automatic ones after the meeting is saved
   (`_automatic_reviews`), where a failure does not fail the meeting.
 
+What a project remembers of its meetings is `meetingtool/memory/`
+(WI-3.0.0-7), shown by `meetingtool/app/memory_pages.py`:
+
+- `finding.ask` sends one request, text only, with the report, the transcript
+  and the findings the project has, to the model that writes the summaries
+  (`memory.way_to_pay` in the application). It runs at the end of a meeting
+  when its form asked for it (`_automatic_findings`, within that meeting's
+  cap, and a failure does not fail the meeting) or for an earlier meeting when
+  the person asks (`_run_findings`). A meeting is searched once.
+- `records` keeps the findings and the contradictions. A finding's state is
+  what the person said of it, and `Memory.states` works out what the
+  contradictions add: undoing one gives both findings back what they had.
+  Nothing is deleted, and each change carries how many the page had seen, so
+  that an old page does not write over a newer one.
+- What is confirmed goes into the project's knowledge
+  (`store.render_knowledge`), after the meetings and out of the context, whose
+  figures count as said.
+- `records.report_changed` notices, when a report is corrected, the findings
+  whose line changed (`records.line_of`); the person says what to do.
+- `requirements.create` makes the requirements document through
+  `document.build_report`, with no AI.
+
 `python -m meetingtool.projects` keeps projects and meetings
 (`store.add_meeting`). `python -m meetingtool app` starts the application
 (`server.serve`): a server on 127.0.0.1 whose `jobs.Runner` runs the stages
@@ -153,6 +175,14 @@ What reaches the program from outside, and what looks at it first:
   checked. What the model says it read on the screen cannot be
   checked by the program: the person sees that screen before accepting. What
   the person writes goes through `versions.check_body`.
+- A meeting's findings: `finding.check_answer` finds each quote in the
+  transcript (`finding.Said`) and takes from there who said it and when; an
+  item whose quote nobody said, or with a figure, a date, a time or an address
+  that neither the transcript nor the report gives, is left out and counted.
+  Numbers said in Spanish words count (`finding.spoken_numbers`). A
+  contradiction must name a finding the request sent and a datum of each text.
+  That the sentence means what its quote means is not checked by the program:
+  the person sees both, and the figures the quote does not say.
 - HTTP requests to the application: `server.refusal` runs before any route (a
   loopback peer, the server's own Host and Origin, `Sec-Fetch-Site`, the
   session cookie, the `X-MeetingTool` header, a JSON body);
@@ -186,6 +216,10 @@ user's home). Under it:
   is next opened or saved;
   `review-alerts.json` what the report could not know, and `reviews/` each
   stretch looked at, with its screen and what it cost.
+- `<data>/<project>/memory/findings.json`: the findings, the contradictions,
+  the searches made and the list of documents (`records.read` refuses one it
+  cannot read, and it is never written over); `documents/` holds the
+  requirements documents, a new file each time.
 - `<data>/<project>/processing/<run>/`: a run being worked on, or one that
   failed after paying. It holds `kept.json` (`jobs.KEPT_RECORD`: what was
   asked and what was paid), `paid-answers/` (`gemini.KEPT_DIR`) and, for the
