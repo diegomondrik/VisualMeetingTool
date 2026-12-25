@@ -549,6 +549,12 @@ class TopicTest(Kept):
         self.say(rule, topic="work")
         self.assertFalse(records.was_set_apart(self.read().finding(rule)))
 
+    def test_what_was_paid_is_kept_if_the_record_was_damaged_meanwhile(self):
+        with mock.patch.object(store, "read_meeting", side_effect=store.ProjectError("projects.no_meeting", meeting="x")):
+            rule, weekly = self.add(self.first, RULE, WEEKLY)
+        self.assertEqual([records.topic_of(self.read().finding(one)) for one in (rule, weekly)], ["commercial", "work"])
+        self.assertEqual(len(self.read().searches), 1)
+
     def test_a_meeting_that_is_not_there_may_have_been_commercial(self):
         (phone,) = self.add(self.first, PHONE)
         with records.changing(self.data, self.project) as memory:
@@ -570,11 +576,13 @@ class TopicTest(Kept):
                      "La inversión es de 40.000", "El desarrollo sale 40.000", "El abono mensual", "USD15.000", "40usd", "La rebaja",
                      "Facturamos el 50 % al inicio", "We charge 90 per hour", "It is worth 40k", "nuestro presupuestado", "pagarían", "50 % de adelanto",
                      "les descontamos el 10 %", "pagando a 60 días", "facturado al inicio", "está costando", "sale unos 40 mil",
-                     "la mensualidad", "sin cargo", "our hourly rate", "vale USD 5"):
+                     "la mensualidad", "sin cargo", "our hourly rate", "vale USD 5",
+                     "our rates are 90", "the rate is 90 per hour", "sale en 40 mil", "que nos cobre 40 mil"):
             self.assertTrue(records.speaks_of_money({"text": said}), said)
         for said in ("Un reporte semanal", "la página", "el paquete", "costumbre", "Europa", "a marginal case", "pagination",
                      "Aprobar facturas desde el teléfono", "la cuestión", "vale, seguimos", "sale el lunes", "separate", "corporate",
-                     "al costado", "cobre", "vale usar SAP", "sale usando el menú", "sale en 3 formatos", "error rate", "hourly backup"):
+                     "al costado", "cobre", "vale usar SAP", "sale usando el menú", "sale en 3 formatos", "error rate", "hourly backup",
+                     "Módulo descontinuado", "descontento", "descontrol de stock", "Adelanto de la entrega"):
             self.assertFalse(records.speaks_of_money({"text": said}), said)
         self.assertTrue(records.speaks_of_money({"text": "x", "quote": "", "reply": {"quote": "eso cuesta"}}))
         self.assertTrue(records.speaks_of_money({"text": unicodedata.normalize("NFD", "Márgenes")}))

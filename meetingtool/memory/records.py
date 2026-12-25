@@ -47,12 +47,12 @@ TOPICS = ("commercial", "work")
 # or capitals. They are the usual ones, not all: the person has the last word.
 _MONEY = re.compile(
     r"(?<![a-z])(?:precios?|cuest[ae]n?|cost(?:o|os|e|es|s|ar[a-z]*|ab[a-z]+|ando|ing|ly)?|margen(?:es)?|margins?"
-    r"|descuentos?|descont[a-z]+|descuent[ae]n?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|(?:hourly|daily|day) rates?"
-    r"|valor(?: de la| por)? hora|valen?(?= ?(?:[$0-9]|us[$d]))|salen?(?= (?:a |unos )?(?:[$0-9]|us[$d]))|worth|inversion(?:es)?"
+    r"|descuentos?|descont(?:amos|ad[oa]s?|ando|aremos)|descuent[ae]n?|discount[a-z]*|rebaj[a-z]+|bonific[a-z]+|honorarios?|tarifas?|tarifari[a-z]+|fees?|(?:hourly|daily|day|our|your) rates?|rates?(?= (?:is|are|of) [$0-9])"
+    r"|valor(?: de la| por)? hora|valen?(?= ?(?:[$0-9]|us[$d]))|salen?(?= (?:a |unos )?(?:[$0-9]|us[$d])| en [0-9.,]+ (?:mil|k)(?![a-z]))|worth|inversion(?:es)?"
     r"|presupuest[a-z]+|budget[a-z]*|cotiz[a-z]+|quotations?|pric(?:e|es|ed|ing|ey)"
     r"|pag(?:o|os|a|as|an|ar[a-z]*|ab[a-z]+|ad[oa]s?|ando|amos|ue|ues|uen|uemos)|pay(?:s|ments?|ing|able)?|paid"
-    r"|cobr(?!e(?![a-z]))[a-z]+|charg(?:e|es|ed|ing)|abon(?:o|os|a|an|ar[a-z]*|amos|ado)|factur(?:amos|an|ar[a-z]+|ad[oa]|ando|emos)|invoiced"
-    r"|anticipos?|adelantos?|mensualidad(?:es)?|sin cargo|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
+    r"|cobr(?!e(?![a-z]))[a-z]+|(?:nos|les|le|me|se) cobre|charg(?:e|es|ed|ing)|abon(?:o|os|a|an|ar[a-z]*|amos|ado)|factur(?:amos|an|ar[a-z]+|ad[oa]|ando|emos)|invoiced"
+    r"|anticipos?|(?:de|un|con) adelanto(?! de)|mensualidad(?:es)?|sin cargo|cuotas?|instal?lments?|financi[a-z]+|rentabilidad|profit[a-z]*|comision(?:es)?|commissions?"
     r"|dolar(?:es)?|dollars?|bucks?|pesos|euros?|usd|ars|eur|u[$]s)(?![a-z])|[$\u20ac\u00a3]")
 TEXT_CHARS = 500
 WHY_CHARS = 500
@@ -293,7 +293,9 @@ def add_search(data_dir, project_id, meeting, found, *, label, cost_usd, unknown
         if found is not None:
             if memory.searched(meeting["id"]):
                 raise MemoryFailure("memory.already_searched")
-            now = _meeting(data_dir, project_id, meeting["id"])  # its class may have changed while the answer came
+            now = {"meeting_class": CLASSES[0]}  # what was paid is kept, also if its record cannot be read
+            with contextlib.suppress(store.ProjectError):
+                now = _meeting(data_dir, project_id, meeting["id"])  # its class may have changed while the answer came
             named = {}
             for item in found.findings:
                 record = {"id": secrets.token_hex(8), "utc": utc, "state": "pending", "history": [], "by": label,

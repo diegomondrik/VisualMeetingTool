@@ -966,7 +966,7 @@ TEXTS = {
         "its scope. The AI proposes the topic: check it."),
     "app.topic.money": "It speaks of money. If it is part of the deal with the client, change the topic to Commercial.",
     "app.topic.apart": (
-        "It was kept as Commercial because it speaks of money and its meeting is commercial. If it is of the work, change the topic."),
+        "It was kept as Commercial because it speaks of money and its meeting was commercial when it was saved. If it is of the work, change the topic."),
     "app.memory.title": "Project memory",
     "app.findings.what": (
         "A finding is something worth remembering of the project: a rule, a requirement, a fact or a question "

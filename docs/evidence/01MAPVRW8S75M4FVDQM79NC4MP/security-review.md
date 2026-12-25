@@ -27,6 +27,26 @@ What it found and was corrected:
 - The two of round 4 (a very long run of digits, and a fraction after a year)
   were corrected afterwards with their tests, and not reviewed again.
 
+What is commercial, kept apart (asked for by the owner on 2026-12-25):
+
+| Round | Commit | Verdict | P0 | P1 | P2 | P3 |
+|---|---|---|---|---|---|---|
+| 5 | 75e2ddd | Ready | 0 | 0 | 4 | 1 |
+| 6 | da9012e | Ready | 0 | 0 | 1 | 5 |
+| 7 | f1797c0 | Ready | 0 | 0 | 0 | 3 |
+
+- Corrected: the title of a commercial meeting in the document; prices the
+  program did not recognise; a class changed later, or while the findings were
+  looked for; a corrected report that brings a price; and the topic, shown
+  where a contradiction is settled.
+- The three of round 7 were corrected afterwards with their tests, and not
+  reviewed again.
+- What stays: the program recognises the usual words of money, not all, so a
+  price the model calls "work" in another way depends on the person who
+  confirms it; a price typed by hand gives a warning and stays as chosen; and
+  `python -m meetingtool.projects add-meeting` takes any type, and one it does
+  not know counts as consulting.
+
 Checked without findings: every new address goes through the same checks as the
 others, paths, what the pages escape, the confirmation about training, the caps
 and the person's name, which is not sent to the AI.
@@ -35,8 +55,8 @@ What stays, by design:
 
 - Findings nobody reviewed yet go in later searches of the project, as material
   and not as instructions.
-- What is confirmed from commercial meetings is read by the project's next
-  reports; the class of a meeting only filters the requirements document.
+- The summary of a consulting meeting is read by the next reports also if a
+  price was discussed in it, and the project's context is read by all.
 - Only figures, dates, times and addresses are checked against the meeting; the
   rest is for the person who reviews.
 

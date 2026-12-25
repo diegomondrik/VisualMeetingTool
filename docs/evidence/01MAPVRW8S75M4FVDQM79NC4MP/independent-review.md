@@ -36,5 +36,29 @@ What stays, on purpose:
 - The line of the report a finding is tied to may be another one when none
   says it with nearly the same words.
 
+## What is commercial, kept apart
+
+The owner asked for it on 2026-12-25, after those rounds: commit 75e2ddd and
+the ones after it. A separate agent read the first; the security reviewer read
+the corrections, for correctness too.
+
+| Round | Commit | Verdict | P0 | P1 | P2 | P3 |
+|---|---|---|---|---|---|---|
+| 4 | 75e2ddd | Ready | 0 | 0 | 6 | 3 |
+
+- Corrected: usual ways of saying a price that were not recognised; a price
+  that comes with a corrected report, or a meeting that becomes commercial
+  later; the titles of commercial meetings in the document; the topic on the
+  contradictions page; texts that promised too much.
+- Not corrected, on purpose: a meeting of the former type Discovery counts as
+  consulting until a person says otherwise, as the manual says; and a finding
+  of the work that says the same as a commercial one the project has is taken
+  for the same.
+- The whole suite was run on da9012e: two older tests failed and were settled
+  (one by undoing a change, one by damaging the record after the payment), and
+  the modules touched afterwards were run again. One test did not end:
+  AR05AltasSimultaneas, of the INGOL kits, which the pull request does not run,
+  takes more than 280 seconds also at d033433.
+
 Not checked by it: real models' answers, the pages in a browser, and the whole
 test suite, which the pull request runs.
