@@ -12,8 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from meetingtool import texts
-from meetingtool.app import window
+from meetingtool import models, texts
+from meetingtool.app import server, window
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGING = ROOT / "packaging"
@@ -94,6 +94,15 @@ class InstallerTest(unittest.TestCase):
         self.assertIn('name="MeetingTool"', spec)
         self.assertIn("console=False", spec)
         self.assertIn('f"meetingtool.texts.{language}" for language in texts.LANGUAGES', spec)
+
+
+class PackedTest(unittest.TestCase):
+    def test_what_the_program_reads_at_the_start_is_packed(self):
+        """The list of models and the page's files are not code: the recipe takes them as data of the package."""
+        spec = (PACKAGING / "meetingtool.spec").read_text(encoding="utf-8")
+        self.assertIn('collect_data_files("meetingtool")', spec)
+        for path in (models.BUILT_IN, server.STATIC / "app.js", server.STATIC / "style.css"):
+            self.assertTrue(path.is_relative_to(ROOT / "meetingtool") and path.is_file(), path)
 
 
 class BuildTest(unittest.TestCase):

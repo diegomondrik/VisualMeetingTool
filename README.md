@@ -54,13 +54,14 @@ there is no lower-quality fallback. `key status` shows only whether a key
 is saved and its length, and `key delete` removes it.
 
 **The spending ceiling is an estimate, not a guarantee.** Every run has a
-ceiling (US$0.50 for the commands, US$1.50 by default in the application,
+ceiling (US$0.50 for reading the frames or writing the register by command, two attempts at the chosen model's
+worst case for the summary's, US$1.50 by default in the application,
 which asks the person instead of stopping, and also keeps caps for each
 project and for the whole application in a month).
 Before each request the program adds the most it could cost, its input
 estimated from the characters or the frames plus the whole output cap, at the
-list prices written in the code (`PRICE_INPUT_PER_MILLION` and
-`PRICE_OUTPUT_PER_MILLION` in `meetingtool/reading/gemini.py`), to what was
+list prices the program holds (`PRICES` in `meetingtool/reading/gemini.py` and
+`meetingtool/models/catalog.json`, each with the day it holds from), to what was
 already spent, and does not send it if that could pass the ceiling. So the
 ceiling holds only while those estimates and prices do. A request already sent
 is paid even if its answer is then refused and nothing is written. If an answer
@@ -70,14 +71,15 @@ input than estimated, or a version of the model, which is the alias
 it was paid, and the run sends nothing more: it fails saying what was estimated
 and what it cost, also when that was its last request, and writes nothing. A
 meeting processed again reuses what was kept and pays nothing for it. A change
-of price is not noticed: the cost is counted with the same prices as the
-estimate, and Google's answer holds token counts, not prices (a known limitation,
+of price the program does not hold is not noticed: the cost is counted with the same prices as the
+estimate, and the provider's answer holds token counts, not prices (a known limitation,
 `WI28-P3-1`).
 
 ## Writing the meeting summary
 
-Once the frames are read, Gemini writes the summary from the transcript and
-what it read in each frame, with the same key:
+Once the frames are read, the chosen model (OpenAI's GPT-6.1 Sol unless
+`--model` names another) writes the summary from the transcript and what was
+read in each frame, with the key of its provider:
 
 ```
 python -m meetingtool.summary --frames <frames folder> --transcript <transcript.docx>
@@ -91,7 +93,8 @@ participants, decisions, action items, what was on screen, pending
 deliverables, key topics, beyond the agenda, and key points. With
 `--project`, the summary also reads what the project knows from earlier
 meetings, and the meeting is added to the project with its key points, so
-the next summary knows them. The transcript is sent to Gemini's paid tier. A
+the next summary knows them. The transcript, and what the project knows (its name and
+client included), are sent to the provider of that model. A
 summary that is cut short, missing a section, in the wrong language, or
 naming a frame the report could not embed is retried once and never
 delivered; when the refusal is a frame that does not exist, the retry says
@@ -239,8 +242,8 @@ python -m meetingtool app
 It opens the browser on a page served by this machine only (127.0.0.1): the
 projects and their meetings with the summary or the register, their frames,
 the Word report to open and what each cost; a form to process a new meeting
-(the transcript, and the recording if there is one, uploaded from the
-browser; type, language, format and estimated spending ceiling); and the settings (the
+(the transcript, uploaded from the browser, and the recording if there is
+one, chosen in a Windows dialog and read where it is; type, language, format and estimated spending ceiling); and the settings (the
 application's language, the company's name and logo, how the AI is paid, the
 model of each task, the spending caps, the keys, never shown back, and the company's Word template). Keep the window it was started
 from open while it is used.
@@ -321,7 +324,7 @@ application is already open. The installer also puts a user manual, in English, 
 (`manual\user-manual.html`, from `docs/manual/user-manual.html`), with a Start menu entry,
 and offers to open it at the end. The data folder is the user's, outside the
 program: uninstalling, or installing a new version over the old one, keeps it
-and the Gemini key. The program is not signed, so Windows warns the first time
+and the saved keys. The program is not signed, so Windows warns the first time
 ("More info" → "Run anyway").
 
 To build it, once: a separate environment with the pinned tools, and Inno

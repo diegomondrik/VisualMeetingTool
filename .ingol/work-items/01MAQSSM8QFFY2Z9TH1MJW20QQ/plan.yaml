@@ -1,0 +1,25 @@
+schema_version: "1"
+work_item: 01MAQSSM8QFFY2Z9TH1MJW20QQ
+status: approved
+next_gate: reviews-then-approvals-then-integrate
+owner: "Carlos Diego Mondrik"
+executor: "Claude Code (construction role)"
+branch: "trabajo-8-manual-e-instalador"
+steps:
+  - version-manual-and-notes
+  - independent-and-security-review
+  - the-owner-builds-and-installs
+  - the-owner-tests-with-real-meetings
+evaluations:
+  - criterion: AC01
+    method: deterministic
+    control: tests.test_resumen_fiel.VersionTest and tests.test_user_manual.
+  - criterion: AC02
+    method: deterministic
+    control: tests.test_user_manual, and the independent review for what a test cannot judge.
+  - criterion: AC03
+    method: deterministic
+    control: tests.test_packaging, and docs/evidence/01MAQSSM8QFFY2Z9TH1MJW20QQ/installer-build.txt.
+  - criterion: AC04
+    method: deterministic
+    control: The tests check of the pull request.

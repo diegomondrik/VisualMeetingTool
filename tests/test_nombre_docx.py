@@ -7,7 +7,7 @@ from meetingtool.app import server
 
 class ReportNameTest(unittest.TestCase):
     def test_the_name_is_the_meeting_title_with_the_docx_extension(self):
-        self.assertEqual(server.report_name("License Catch up"), "License Catch up.docx")
+        self.assertEqual(server.report_name("Kickoff call"), "Kickoff call.docx")
 
     def test_characters_windows_does_not_allow_are_replaced(self):
         self.assertEqual(server.report_name('a/b:c? "x"'), "a b c x.docx")

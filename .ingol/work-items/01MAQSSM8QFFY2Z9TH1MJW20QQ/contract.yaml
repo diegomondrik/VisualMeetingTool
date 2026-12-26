@@ -1,0 +1,44 @@
+schema_version: "1"
+id: 01MAQSSM8QFFY2Z9TH1MJW20QQ
+objective: >
+  Eighth and last work of version 3.0.0 («Si. Empeza el trabajo 8», the owner,
+  2026-12-25): the program says it is 3.0.0, the user manual, the README and
+  the maintenance notes say what this version does, and its Windows installer
+  is built from the code of this work. It adds no function and changes no
+  dependency; it corrects two notices of the program.
+lane: standard
+affected_surfaces:
+  - "README.md"
+  - "docs/MAINTAINING.md"
+  - "docs/limitations/REGISTER.md"
+  - "docs/limitations/reproduce.py"
+  - "docs/manual/user-manual.html"
+  - "meetingtool/__init__.py"
+  - "meetingtool/texts/en.py"
+  - "meetingtool/texts/es.py"
+  - "tests/test_nombre_docx.py"
+  - "tests/test_packaging.py"
+  - "tests/test_resumen_fiel.py"
+  - "tests/test_user_manual.py"
+  - "docs/evidence/01MAQSSM8QFFY2Z9TH1MJW20QQ/**"
+  - ".ingol/work-items/01MAQSSM8QFFY2Z9TH1MJW20QQ/**"
+acceptance:
+  - id: AC01
+    description: >
+      Settings, the foot of every page, the manual and the installer's name
+      show 3.0.0.
+  - id: AC02
+    description: >
+      The manual was read whole against the program. The names of screens and
+      buttons it quotes, its numbers and its places are the program's, and it
+      says what to do when coming from version 2.0. Its Privacy section names
+      everything a request to the AI carries.
+  - id: AC03
+    description: >
+      VisualMeetingTool-Setup-3.0.0.exe is built by packaging/build.py from a
+      clean commit of this branch with the pinned tools. It installs over
+      2.0.0 without administrator rights and the data folder and the saved
+      keys stay. The build's output, with its commit and SHA-256, is evidence.
+  - id: AC04
+    description: >
+      The project's tests pass on the pull request.
