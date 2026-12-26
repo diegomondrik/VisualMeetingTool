@@ -417,12 +417,12 @@ class TemplateWarningTest(Running):
 class VersionTest(Running):
     """AC06: the version is in Settings and at the foot of every screen."""
 
-    def test_the_version_is_2_0_0_and_is_shown(self):
-        self.assertEqual(__version__, "2.0.0")
-        self.assertIn("VisualMeetingTool 2.0.0", self.page("/settings"))
+    def test_the_version_is_3_0_0_and_is_shown(self):
+        self.assertEqual(__version__, "3.0.0")
+        self.assertIn("VisualMeetingTool 3.0.0", self.page("/settings"))
         for path in ("/", "/settings"):
             footer = self.page(path).split("<footer>", 1)[1]
-            self.assertIn("VisualMeetingTool 2.0.0", footer)
+            self.assertIn("VisualMeetingTool 3.0.0", footer)
 
 
 if __name__ == "__main__":

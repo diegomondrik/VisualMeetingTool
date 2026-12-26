@@ -140,7 +140,8 @@ The providers (`meetingtool/summary/providers.py`):
 
 What reaches the program from outside, and what looks at it first:
 
-- Uploads (transcript, recording, template, logo): `server.Handler._put`
+- Uploads (transcript, a participant's notes, template, logo; the recording is
+  not uploaded: `meetingtool/app/media.py` reads it where it is): `server.Handler._put`
   checks the kind, the suffix and the size (`server.UPLOAD_SUFFIXES`,
   `server.UPLOAD_LIMITS`) and writes it under a name the server makes
   (`jobs.Uploads.new_path`); a run takes only a name of that shape
@@ -240,7 +241,12 @@ user's home). Under it:
   register, `qa-parts/` (`qa.PARTS_DIR`).
 - `<data>/app-settings.json`, `<data>/company-logo.png` (or `.jpg`) and
   `<data>/report-template.docx`: the application's language, the company's
-  name and logo, and its Word template.
+  name and logo, how the AI is paid, the model of each task, the spending caps,
+  what is done with what a report says is missing, the person's name and what
+  they said of training in ChatGPT; and the company's Word template.
+- `<data>/spending-YYYY-MM.json`: what each month spent (`meetingtool/spending/`).
+  `<data>/models.json`: the last list of models brought, if any
+  (`models.FETCHED_NAME`).
 - `<data>/.meetingtool-uploads`, `<data>/.meetingtool-write.lock` and
   `<data>/.meetingtool-app.lock`.
 
@@ -294,13 +300,12 @@ uploads.
   `python docs/limitations/reproduce.py <ID>`. The script fails when a state in
   the register is not what the reproduction shows, so a fixed limitation changes
   its row.
-- The Windows installer is WI18's branch,
-  work-item/01M3VRRZJ3XYC0ADJT8N733F03-windows-installer, not integrated into
-  `main`. Its file packaging/requirements-build.txt (on that branch, so not checked here) freezes the build environment, and its
-  build refuses other versions. `constraints.txt` holds the same versions for
-  the six libraries of the program. When that branch is integrated, its build
-  should take its pins from `constraints.txt`, so that one list says what the
-  suite runs on and what the installer packs.
+- The Windows installer is made by `packaging/build.py` (README, "The installer
+  for Windows"), from a clean working tree. `packaging/requirements-build.txt`
+  freezes the build environment, and the build refuses other versions.
+  `constraints.txt` holds the same versions for the six libraries of the
+  program; `tests/test_packaging.py` fails if the two lists differ, so what the
+  installer packs is what the suite runs on.
 
 ## 4. How a change is integrated
 

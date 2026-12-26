@@ -12,7 +12,7 @@ import unittest
 from html.parser import HTMLParser
 from pathlib import Path
 
-from meetingtool import spending, texts
+from meetingtool import __version__, spending, texts
 from meetingtool.app import company, jobs, media, server, window
 from meetingtool.projects import store
 
@@ -151,6 +151,19 @@ class ItIsTrueTest(unittest.TestCase):
         self.assertIn("up to 1 MB", VISIBLE)  # the logo
         self.assertIn(f"above 0 and up to {spending.CAP_TOP['meeting']:.0f}", VISIBLE)
         self.assertEqual(company.LOGO_LIMIT, 1024 * 1024)
+
+    def test_privacy_names_what_a_request_carries_of_the_project(self):
+        sent = store.render_knowledge({"name": "PROJECT-X", "client": "CLIENT-X", "context": "CONTEXT-X"}, [])
+        privacy = VISIBLE[VISIBLE.rindex("10. Privacy"):VISIBLE.rindex("11. Updating")]
+        for value, words in (("PROJECT-X", "its name"), ("CLIENT-X", "its client"), ("CONTEXT-X", "its context")):
+            self.assertIn(value, sent)
+            self.assertIn(words, privacy)
+        for words in ("date", "name of who took them", "the project's name and the Client field leave your computer"):
+            self.assertIn(words, privacy)
+        self.assertNotIn("Nothing else is sent", VISIBLE)
+
+    def test_the_version_it_shows_is_the_program_s(self):
+        self.assertEqual(re.findall(r"VisualMeetingTool (\d+\.\d+\.\d+)", VISIBLE), [__version__])
 
     def test_the_files_it_accepts_are_the_ones_the_program_accepts(self):
         for suffix in media.VIDEO_SUFFIXES:

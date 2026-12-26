@@ -1457,7 +1457,8 @@ def wi28_p3_1(args, root):
     # from the estimate and nothing is noticed: the run does not stop, and what it records is half the bill.
     answer = test_summary.answer("Uno.")
     answer["usageMetadata"] = {"promptTokenCount": 120000, "candidatesTokenCount": 3000, "thoughtsTokenCount": 2000}
-    worst = 0.15  # what the request was estimated to cost at the most; the answer costs less at the code's prices
+    # What the request was estimated to cost at the most: the answer costs less at the code's prices of today.
+    worst = 1.4 * gemini.token_cost(120000, 5000)
     with FakeGemini([lambda first, count: answer, lambda first, count: answer]) as fake:
         counters = gemini.new_counters()
         url = gemini.model_url(fake.endpoint, gemini.MODEL)
@@ -1465,9 +1466,7 @@ def wi28_p3_1(args, root):
             payload = {"contents": [{"role": "user", "parts": [{"text": text}]}]}
             gemini.call_checked(url, "k" * 39, payload, lambda reply: "ok", worst, "x", (), lambda s: None, counters, 5.0)
         recorded = counters["spent"] / 2
-        with mock.patch.object(gemini, "PRICE_INPUT_PER_MILLION", 2 * gemini.PRICE_INPUT_PER_MILLION), \
-                mock.patch.object(gemini, "PRICE_OUTPUT_PER_MILLION", 2 * gemini.PRICE_OUTPUT_PER_MILLION):
-            billed = gemini.token_cost(120000, 5000)
+        billed = gemini.token_cost(120000, 5000, tuple((day, 2 * put, 2 * out) for day, put, out in gemini.PRICES))
         sent, overrun = len(fake.requests), counters["overrun"]
     return (gemini.MODEL == "gemini-flash-latest" and sent == 2 and overrun is None and billed > worst > recorded,
             f"model {gemini.MODEL!r}; each request recorded as US${recorded:.4f}, estimated at most US${worst:.2f}; at "

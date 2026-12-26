@@ -470,8 +470,8 @@ TEXTS = {
     "app.console.keep": "Leave this window open while you use it; to close it, close this window or press Ctrl+C.",
     "app.console.error": "error: {error}",
     "app.window.closing_title": "Close MeetingTool",
-    "app.window.closing_running": "A meeting is being processed. If you close now, it is not added to the project, "
-                                  "and what was already paid for stays so that it is not paid again (you can "
+    "app.window.closing_running": "A meeting is being processed. If you close before its report is finished, it is not "
+                                  "added to the project, and what was already paid for stays so that it is not paid again (you can "
                                   "discard it later). If it was just being saved, it is saved whole. Close anyway?",
     "app.window.no_webview2": "The Windows component that shows the screens of MeetingTool (Microsoft Edge "
                               "WebView2) is missing. Install it from Microsoft's page and open MeetingTool again.",
@@ -785,7 +785,7 @@ TEXTS = {
     "models.not_fetched": "the list of models could not be fetched: check the internet connection",
     "app.key.intro": "Keys are kept in the Windows Credential Manager. What you chose needs: {names}.",
     "app.key.spare_hint_keys": "They are needed only if you choose a model of that company.",
-    "app.run.no_key_for": "you chose a {provider} model and no {provider} key is saved: save it in Settings or choose "
+    "app.run.no_key_for": "you chose a model of {provider} and its key is not saved: save it in Settings or choose "
                           "another model",
     "app.settings.unknown_model": "the model {value!r} does not work for that task with the way of paying chosen",
     "app.payment.recommended": "recommended",

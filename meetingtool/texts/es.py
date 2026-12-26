@@ -472,7 +472,8 @@ TEXTS = {
                         "Ctrl+C.",
     "app.console.error": "error: {error}",
     "app.window.closing_title": "Cerrar MeetingTool",
-    "app.window.closing_running": "Hay una reunión procesándose. Si cerrás ahora, no se agrega al proyecto, y lo que "
+    "app.window.closing_running": "Hay una reunión procesándose. Si cerrás antes de que termine su informe, no se "
+                                  "agrega al proyecto, y lo que "
                                   "ya se pagó queda guardado para no pagarlo de nuevo (después podés "
                                   "descartarlo). Si justo se estaba guardando, se guarda entera. ¿Cerrar igual?",
     "app.window.no_webview2": "Falta el componente de Windows que muestra las pantallas de MeetingTool "
